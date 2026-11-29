@@ -219,6 +219,7 @@ export default class Spaces extends View {
     this.coming = {}; // a new space -> { at, from: this.front then }
     this.pressed = null;
     this.over = null;
+    this.tabOver = null; // the space a tab from the tab bar is held over (see moveTab)
     this.machines = [];
     this.folded = new Set(JSON.parse(localStorage.getItem("machines.folded") ?? "[]"));
     this.refreshMachines(cx);
@@ -781,11 +782,38 @@ export default class Spaces extends View {
         .child(h_flex().flex_none().gap(2).items_center().children(counts))));
   }
 
+  // A tab dropped on a space (space-tabs publishes the pressed one as
+  // shared("tab.drag")). Herdr has no command for it, so: park each of the
+  // tab's terminals (its pane goes, the program keeps running), then label
+  // them with the new space and the same tab id, which Herdr doesn't know
+  // any more there, so it adopts them as a new tab. Its name comes back with
+  // tab.rename. Same machine only: a terminal can't change computers.
+  // Mod panes in the tab (a file viewer) aren't terminals and are left behind.
+  moveTab(d, w, cx) {
+    const terms = panes().filter((p) => p.tab === d.id && p.terminal).map((p) => p.terminal);
+    if (!terms.length) return;
+    const bare = (id) => (d.machine && id.startsWith(`${d.machine}/`) ? id.slice(d.machine.length + 1) : id);
+    const wait = async (done) => {
+      for (const until = Date.now() + 5000; !done() && Date.now() < until;) await exec("sleep", ["0.1"]).catch(() => {});
+      return done();
+    };
+    cx.spawn(async () => {
+      for (const terminal of terms) run("terminal.park", { terminal });
+      if (!(await wait(() => !panes().some((p) => terms.includes(p.terminal))))) return;
+      for (const terminal of terms) await hc(["label", terminal, `herdr.space=${localId(w)}`, `herdr.tab=${bare(d.id)}`]);
+      if (d.name && (await wait(() => spaces().find((s) => s.id === w.id)?.tabs.some((x) => x.id === d.id)))) {
+        run("tab.rename", { id: d.id, name: d.name });
+      }
+    });
+  }
+
   row({ w, i, g, tree, folder, nested }, t) {
     const on = w.active;
     const colors = shared("space.colors") ?? {};
     const color = colors[w.id] ?? "ansi6";
     const fill = color.startsWith("#") ? color : (MARK[color] ?? t[color]);
+    const tabDrag = shared("tab.drag");
+    const takesTab = Boolean(tabDrag && this.tabOver === w.id);
     return v_flex()
       .relative()
       .id(`space-${w.id}`)
@@ -803,11 +831,23 @@ export default class Spaces extends View {
           .when(this.pressed < i, line => line.bottom(0))
           .when(this.pressed > i, line => line.top(0)),
       ))
+      .when(takesTab, (el) => el.bg(t.hover).child(
+        div().absolute().top(0).bottom(0).left(0).right(0).rounded(8).border_1().border_color(t.accent),
+      ))
       .on_mouse_down("left", () => {
         this.pressed = i;
         this.over = i;
       })
+      .on_hover((hovered, cx) => {
+        if (!hovered && this.tabOver === w.id) { this.tabOver = null; cx.notify(); }
+      })
       .on_mouse_move((_e, cx) => {
+        const d = shared("tab.drag");
+        if (this.pressed === null && d) {
+          const over = d.space !== w.id && (d.machine ?? null) === (w.machine ?? null) ? w.id : null;
+          if (this.tabOver !== over) { this.tabOver = over; cx.notify(); }
+          return;
+        }
         const source = spaces()[this.pressed];
         const over = source && (source.machine ?? null) === (w.machine ?? null) ? i : null;
         if (this.pressed !== null && (this.over !== over || this.overFolder !== null)) {
@@ -817,6 +857,14 @@ export default class Spaces extends View {
         }
       })
       .on_mouse_up("left", (_e, cx) => {
+        const d = shared("tab.drag");
+        if (this.pressed === null && d && this.tabOver === w.id) {
+          this.tabOver = null;
+          setShared("tab.drag", null);
+          this.moveTab(d, w, cx);
+          cx.notify();
+          return;
+        }
         const from = this.pressed;
         const over = this.over;
         this.pressed = null;
@@ -887,7 +935,7 @@ export default class Spaces extends View {
         // Released anywhere but on a space or a folder: out of its folder.
         .on_mouse_up("left", (_e, cx) => {
           if (this.pressed !== null) this.drop(this.pressed, null);
-          this.pressed = null; this.over = null; this.overFolder = null; this.moving = null; this.overMove = null;
+          this.pressed = null; this.over = null; this.overFolder = null; this.moving = null; this.overMove = null; this.tabOver = null;
           cx.notify();
         })
         .children(rows)

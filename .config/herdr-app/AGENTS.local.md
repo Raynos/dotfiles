@@ -21,10 +21,22 @@ the repo copy, commit, and relink a folder mod to reload it
 - `keys.json`, `layouts/main-folders.json` (the layout in use),
   `themes/vibe.json`, `themes/house.json`
 - mods: `space-folders`, `github`, `github-button`, `two-pane-spaces`,
-  `sessions`, `session-agents`, `session-picker`
+  `sessions`, `session-agents`, `session-picker`, `space-tabs` (the
+  shipped `tabs` bar, cloned)
 
 Everything else (shipped layouts and mods, `settings.json`, state files) is
 local to this machine. `bin/herdr-app-setup` in dotfiles checks the setup.
+
+## Moving a tab to another space
+
+Herdr has no command for it. Drag a tab from the tab bar onto a space in
+the sidebar (same machine only): `space-tabs` publishes the pressed tab as
+`shared("tab.drag")` and `space-folders` does the move. By hand it's the
+same steps: `herdr-app do terminal.park --terminal <t>` for each of the
+tab's terminals, then `hc label <t> herdr.space=<new space>
+herdr.tab=<old tab id>` (Herdr adopts them as a new tab; the programs keep
+running), then `tab.rename` it. Relabelling a terminal that still has a
+pane does nothing. Mod panes in the tab stay behind.
 
 ## Terminal labels we use
 

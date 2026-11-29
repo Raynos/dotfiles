@@ -47,6 +47,7 @@ ITEMS=(
   herdr-app/mods/sessions
   herdr-app/mods/session-agents
   herdr-app/mods/session-picker
+  herdr-app/mods/space-tabs
   herdr-app/themes/vibe.json
   herdr-app/themes/house.json
 )
