@@ -162,9 +162,10 @@ export function planId(path) {
  * - a table whose header's first cell is Row, # or ID, and that names the
  *   work, or whose IDs are all row IDs (`| Row | Room | Special work |`);
  * - under `## Rows`, a heading per row (`### CM1 The shared kit`), closed
- *   when its first line says so (`**Done** 2026-11-30, ...`);
+ *   when a line of its section opens with the state (`**Done** 2026-11-30,
+ *   ...`); a heading over a range (`### CM2–CM7 ...`) is not a row;
  * - either way, a bold note anywhere, `**CM2 Nalati: done** ...`, closes it.
- * A row written twice (a table and a heading) counts once.
+ * A row written twice counts once, and a table's row wins over a heading's.
  */
 function rows(text) {
   const lines = text.split("\n");
@@ -208,18 +209,23 @@ function rows(text) {
 
   // Heading rows, only inside a `## Rows` section.
   const head = new RegExp(`^#{3,4}\\s+(~~)?\\s*\\**(${ROW_ID_SRC})\\**(?=[\\s.:~*]|$)[.:]?\\s*(.*?)\\s*(~~)?\\s*$`);
+  const heads = [];
   let inRows = false;
   for (let i = 0; i < lines.length; i++) {
     if (/^##\s/.test(lines[i])) inRows = /^##\s+rows\b/i.test(lines[i]);
     const m = inRows && head.exec(lines[i]);
     if (!m) continue;
-    let j = i + 1;
-    while (j < lines.length && !lines[j].trim()) j++;
-    const first = /^#/.test(lines[j] ?? "") ? "" : (lines[j] ?? "").replace(/^[*~_\s]+/, "");
-    const said = /[(:]\s*(done|dropped|moved|parked)\b/i.exec(m[3])?.[1] ?? "";
-    const gone = Boolean(m[1]) || GONE.test(said) || GONE.test(first);
-    const closed = gone || /^done$/i.test(said) || CLOSED.test(first);
-    out.push({ id: m[2], title: clip(plain(m[3]).replace(/[.:;]+$/, ""), 90), closed, gone, line: `${lines[i]} ${first}` });
+    // Its section runs to the next heading. A line that opens with a state
+    // written as one states it ("**Done** 2026-11-30, `24d1acd`", "Dropped:
+    // ..."); prose ("Moved the camera ...", "Done when ...") doesn't.
+    let said = /[(:]\s*(done|dropped|moved|parked)\b/i.exec(m[3])?.[1] ?? "";
+    for (let j = i + 1; !said && j < lines.length && !/^#/.test(lines[j]); j++) {
+      const t = lines[j].replace(/^[>\s]*(?:[-*]\s+)?[*~_\s]*/, "");
+      if (NAMED_CLOSED.test(t)) said = NAMED_CLOSED.exec(t)[1];
+    }
+    const gone = Boolean(m[1]) || GONE.test(said);
+    const closed = gone || /^done$/i.test(said) || CLOSED.test(said);
+    heads.push({ id: m[2], title: clip(plain(m[3]).replace(/[.:;]+$/, ""), 90), closed, gone, line: lines[i] });
   }
 
   // `**CM2 Nalati: done**`: a bold note that closes a row.
@@ -227,19 +233,23 @@ function rows(text) {
   const noted = new Map();
   for (const n of text.matchAll(note)) noted.set(n[1], n[2].toLowerCase());
 
-  // One row per ID: done if any mention says done, else gone if any says gone.
+  // One row per ID. The first table that lists an ID owns it (two tables:
+  // done if either says done); a heading counts only for IDs no table lists.
+  // A bold note closes a row its own line left open.
   const byId = new Map();
-  for (const r of out) {
-    const w = noted.get(r.id);
-    const done = (r.closed && !r.gone) || w === "done";
-    const gone = !done && (r.gone || (w && w !== "done"));
+  const add = (r) => {
     const had = byId.get(r.id);
-    if (!had) byId.set(r.id, { ...r, closed: done || gone, gone });
-    else {
-      const d = (had.closed && !had.gone) || done;
-      had.gone = !d && (had.gone || gone);
-      had.closed = d || had.gone;
-    }
+    if (!had) return byId.set(r.id, { ...r });
+    if ((had.closed && !had.gone) || !(r.closed && !r.gone)) return;
+    Object.assign(had, { closed: true, gone: false });
+  };
+  for (const r of out) add(r);
+  for (const r of heads) if (!byId.has(r.id)) add(r);
+  for (const r of byId.values()) {
+    const w = noted.get(r.id);
+    if (!w || r.closed) continue;
+    r.closed = true;
+    r.gone = w !== "done";
   }
   return [...byId.values()];
 }
