@@ -32,11 +32,13 @@ local to this machine. `bin/herdr-app-setup` in dotfiles checks the setup.
 `plans` shows the focused repo's plans as a slide-over on the right half:
 every plans root, `docs/plans` and each person's `docs/plans-<folder>`
 (meta's PLANS-BY-PERSON, `scripts/lib/plan-paths.mjs`), each plan tagged
-with its person when there is more than one. Each saga is a group, open
-until folded, then the loose plans grouped by status, rows done and %,
-waiting on you or blocked. A saga is a `<NAME>-SAGA/` folder (meta J446,
-J543): its main plan is the `*-master-PLAN.md` or the one whose State says
-"saga master", and its header sums its member plans. Meta's
+with its person when there is more than one. Status first (actively
+building, in progress, draft / review, parked); inside each, its plans by
+saga under foldable saga headers (open by default), then "No saga". Rows
+done and %, waiting on you or blocked. Sagas are groups, never pages to
+click into (Jake, 2026-11-30). A saga is a `<NAME>-SAGA/` folder (meta
+J446, J543): its main plan is the `*-master-PLAN.md` or the one whose State
+says "saga master"; a saga header sums its member plans at that status. Meta's
 `<NAME>-SAGA.md` pointers are followed to that repo's checkout beside meta
 (else the pointer's tables stand in). The Plans button in the tab bar
 (`plans-button`), cmd-o and the palette open it. Its reading is

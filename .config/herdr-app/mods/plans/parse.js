@@ -398,9 +398,11 @@ export function sortPlans(list) {
 }
 
 /**
- * Every plan, as sagas and loose plans:
- * { sagas: [saga], groups: { active, progress, draft, parked }, people } (done plans
- * and done sagas are left out). A saga is { key, name, repo, root, folder,
+ * Every plan, by status, and the sagas they sit in:
+ * { groups: { active, progress, draft, parked }, sagas: [saga], sagaOrder,
+ * people }. Each group holds every live plan at that stage, a saga's main
+ * plan (main: true) and members (sagaKey, sagaLabel) as well as loose ones;
+ * done plans and done sagas are left out. A saga is { key, name, repo, root, folder,
  * remote, url, master, title, summary, board, plans, sagas, kind, waiting,
  * blocked, done, total, counts, agent, ticked }; repo is "" for this repo.
  */
@@ -509,22 +511,34 @@ export function groupPlans(dump, liveKeys = [], activeWindow = 15 * 60) {
     saga.plans = sortPlans(saga.plans);
     saga.sagas = sortPlans(saga.sagas);
   };
+  for (const saga of sagas.values()) if (saga.master) live(saga.master);
   const top = [...sagas.values()].filter((s) => !s.parent);
   for (const s of top) sum(s);
+  // An inner saga is named with the sagas around it: MULTI-REPO-SAGA › MMO-SAGA.
+  const label = (s, outer) => {
+    s.label = outer ? `${outer} › ${s.name}` : s.name;
+    for (const c of s.sagas) label(c, s.label);
+  };
+  for (const s of top) label(s, "");
   for (const s of sagas.values()) {
     delete s.parent;
-    if (s.master) Object.assign(s.master, { saga: s.name, main: true });
-    for (const p of s.plans) p.saga = s.name;
+    for (const p of [s.master, ...s.plans].filter(Boolean)) Object.assign(p, { saga: s.name, sagaKey: s.key, sagaLabel: s.label, sagaRepo: s.repo });
+    if (s.master) s.master.main = true;
   }
 
+  // Status first: every live plan, a saga's main plan and members too, in the
+  // group for where it stands; the panel sorts each group's plans into sagas.
   const groups = { active: [], progress: [], draft: [], parked: [] };
-  for (const p of loose) if (p.kind !== "done") groups[p.kind].push(p);
+  const inSagas = [...sagas.values()].flatMap((s) => [s.master, ...s.plans].filter(Boolean));
+  for (const p of [...loose, ...inSagas]) if (p.kind !== "done") groups[p.kind].push(p);
   groups.active.sort(byFlag);
   groups.progress.sort(byFlag);
   groups.draft.sort(byDraft);
   groups.parked.sort(byParked);
   const shown = top.filter((s) => s.kind !== "done");
   // Whose plans these are: each plans root with something to show ("" is the shared docs/plans).
-  const people = [...new Set([...shown, ...Object.values(groups).flat()].map((u) => u.person ?? ""))].sort();
-  return { sagas: sortPlans(shown), groups, people };
+  const people = [...new Set(Object.values(groups).flat().map((u) => u.person ?? ""))].sort();
+  // The order sagas list in, inside each status group: waiting first, then the furthest along.
+  const sagaOrder = sortPlans([...sagas.values()]).map((s) => s.key);
+  return { sagas: sortPlans(shown), groups, people, sagaOrder };
 }

@@ -1,10 +1,10 @@
 // Plans: every plan in the focused repo's plans roots (docs/plans, and each
 // person's docs/plans-<folder>), as a slide-over on the right half of the
-// window. Each saga (a <NAME>-SAGA/ folder of plans with a main plan, meta
-// J446/J543) is a group of its own, open until folded, its header summing
-// its plans; then the loose plans grouped by status (actively building, in
-// progress, draft / review, parked), each with its rows done and % done. A
-// plan or saga waiting on you or blocked says so. Click a plan for what it
+// window. Grouped by status (actively building, in progress, draft /
+// review, parked); inside each, the plans of each saga (a <NAME>-SAGA/
+// folder of plans with a main plan, meta J446/J543) under a foldable saga
+// header that sums them, then the plans in no saga under "No saga". Each shows its rows done and
+// % done; a plan or saga waiting on you or blocked says so. Click a plan for what it
 // needs from you, where it stands and what's left.
 //
 // The reading is parse.js (plain JS, `node test.mjs <repo>` runs it). It runs
@@ -211,7 +211,7 @@ export default class Plans extends View {
     else if (!d) body = this.note(t, this.where.cwd ? "Reading the plans…" : "No folder here: focus a terminal in a repo.");
     else if (!d.files.length) body = this.note(t, `No plans: ${d.root || this.where.cwd} has no *-PLAN.md under docs/plans or docs/plans-<person>.`);
     else {
-      const { sagas, groups, people } = this.data;
+      const { groups, people } = this.data;
       // Plans from more than one plans root (docs/plans-jake, docs/plans-adam ...) say whose they are.
       this.many = people.length > 1;
       body = v_flex()
@@ -220,7 +220,6 @@ export default class Plans extends View {
         .min_h(0)
         .pb(16)
         .overflow_y_scrollbar()
-        .children(sagas.map((s) => this.sagaGroup(t, s)))
         .children(GROUPS.map((g) => this.group(t, g, groups[g.id], cx)));
     }
     return v_flex().size_full().child(this.header(t, left)).child(body);
@@ -254,35 +253,90 @@ export default class Plans extends View {
       .child(div().text_size(11).text_color(t.dim).child(g.hint));
   }
 
+  // A status group: its plans that sit in a saga first, one foldable
+  // subgroup per saga (open until folded), then its loose plans.
   group(t, g, plans, cx) {
     const folded = this.folded.has(g.id);
     const head = this.groupHead(t, g, plans.length);
-    const rows = folded ? [] : plans.map((p) => this.row(t, p));
-    if (!folded && !plans.length) rows.push(div().pl(46).pb(8).text_size(12).text_color(t.dim).child("None"));
-    return v_flex().flex_none().child(head).children(rows);
+    if (folded) return v_flex().flex_none().child(head);
+    const bySaga = new Map();
+    const loose = [];
+    for (const p of plans) {
+      if (!p.sagaKey) loose.push(p);
+      else if (bySaga.has(p.sagaKey)) bySaga.get(p.sagaKey).push(p);
+      else bySaga.set(p.sagaKey, [p]);
+    }
+    const order = this.data.sagaOrder.filter((k) => bySaga.has(k));
+    return v_flex()
+      .flex_none()
+      .child(head)
+      .children(order.map((k) => this.sagaGroup(t, g, bySaga.get(k))))
+      // Plans in no saga: under their own "no saga" header beside the sagas, else straight in the group.
+      .when(order.length > 0 && loose.length > 0, (el) => el.child(this.looseGroup(t, g, loose)))
+      .when(!order.length, (el) => el.children(loose.map((p) => this.row(t, p))))
+      .when(!plans.length, (el) => el.child(div().pl(46).pb(8).text_size(12).text_color(t.dim).child("None")));
   }
 
-  // A saga is a group like the status groups, open until folded: its header
-  // sums its plans (flag, bar, rows done); under it its main plan, then its
-  // inner sagas as groups of their own, then its open plans by stage.
-  sagaGroup(t, s, depth = 0) {
-    const folded = this.folded.has(s.key);
-    const tag = this.tag(t, s);
-    const n = s.plans.filter((p) => p.kind !== "done").length + s.sagas.length;
-    const pad = 24 + depth * 22;
+  // A status group's plans that sit in no saga, beside its sagas.
+  looseGroup(t, g, plans) {
+    const k = `${g.id}\tloose`;
+    const folded = this.folded.has(k);
     const head = h_flex()
-      .id(`plans-s-${s.key}`)
+      .id(`plans-s-${k}`)
       .flex_none()
-      .pl(pad)
+      .h(34)
+      .pl(46)
       .pr(24)
-      .pt(14)
-      .pb(8)
+      .gap(10)
+      .items_center()
+      .cursor_pointer()
+      .hover((st) => st.bg(t.hover))
+      .on_click((_e, cx) => {
+        folded ? this.folded.delete(k) : this.folded.add(k);
+        cx.notify();
+      })
+      .child(div().w(10).flex_none().text_size(10).text_color(t.dim).child(folded ? "▸" : "▾"))
+      .child(div().flex_none().text_size(12).font_semibold().text_color(t.muted).child("No saga"))
+      .child(div().flex_none().text_size(12).text_color(t.muted).child(String(plans.length)));
+    return v_flex()
+      .flex_none()
+      .child(head)
+      .when(!folded, (el) => el.children(plans.map((p) => this.row(t, p, 68))));
+  }
+
+  // One saga's plans at one stage, under a header that sums them: its flag
+  // (waiting on you, blocked, an agent on it), bar and rows done. The saga's
+  // main plan comes first when it stands at this stage; it holds no rows.
+  sagaGroup(t, g, list) {
+    const first = list[0];
+    const k = `${g.id}\t${first.sagaKey}`;
+    const folded = this.folded.has(k);
+    const plans = [...list.filter((p) => p.main), ...list.filter((p) => !p.main)];
+    const members = plans.filter((p) => !p.main);
+    const waiting = plans.some((p) => p.waiting);
+    const sum = {
+      kind: g.id,
+      waiting,
+      blocked: !waiting && plans.some((p) => p.blocked),
+      agent: plans.find((p) => p.agent)?.agent ?? null,
+      ticked: Math.max(0, ...plans.map((p) => p.ticked ?? 0)) || null,
+      drafted: null,
+      done: members.reduce((n, p) => n + p.done, 0),
+      total: members.reduce((n, p) => n + p.total, 0),
+    };
+    const tag = this.tag(t, sum);
+    const head = h_flex()
+      .id(`plans-s-${k}`)
+      .flex_none()
+      .h(34)
+      .pl(46)
+      .pr(24)
       .gap(14)
       .items_center()
-      .when(depth === 0, (el) => el.border_t(1).border_color(t.border))
       .cursor_pointer()
+      .hover((st) => st.bg(t.hover))
       .on_click((_e, cx) => {
-        folded ? this.folded.delete(s.key) : this.folded.add(s.key);
+        folded ? this.folded.delete(k) : this.folded.add(k);
         cx.notify();
       })
       .child(
@@ -292,24 +346,19 @@ export default class Plans extends View {
           .gap(10)
           .items_center()
           .child(div().w(10).flex_none().text_size(10).text_color(t.dim).child(folded ? "▸" : "▾"))
-          .child(div().flex_none().text_size(13).font_semibold().child(s.name))
-          .child(div().flex_none().text_size(13).text_color(t.muted).child(String(n)))
-          .when(this.many, (el) => el.child(this.who(t, s)))
-          .child(div().min_w(0).truncate().text_size(11).text_color(t.dim).child(s.repo ? `saga in ${s.repo}` : "saga")),
+          .child(div().flex_none().font_family(MONO).text_size(12).font_semibold().child(first.sagaLabel))
+          .child(div().flex_none().text_size(12).text_color(t.muted).child(String(members.length)))
+          .when(this.many, (el) => el.child(this.who(t, first)))
+          .child(div().min_w(0).truncate().text_size(11).text_color(t.dim).child(first.sagaRepo ? `saga in ${first.sagaRepo}` : "saga")),
       )
       .child(h_flex().w(164).flex_none().child(tag.el))
-      .child(this.bar(t, s, tag.bar, 90))
-      .child(div().w(52).flex_none().text_right().font_family(MONO).text_size(11).text_color(t.muted).child(s.total ? `${s.done} / ${s.total}` : "no rows"))
-      .child(div().w(40).flex_none().text_right().font_family(MONO).text_size(12).font_medium().child(s.total ? `${pctOf(s)}%` : "—"));
-    const out = v_flex().flex_none().child(head);
-    if (folded) return out;
-    const indent = pad + 22;
-    const live = s.plans.filter((p) => p.kind !== "done");
-    return out
-      .when(Boolean(s.master), (el) => el.child(this.row(t, s.master, indent, "main plan")))
-      .children(s.sagas.map((c) => this.sagaGroup(t, c, depth + 1)))
-      .children(live.map((p) => this.row(t, p, indent)))
-      .when(!live.length && !s.sagas.length, (el) => el.child(div().pl(indent).pb(8).text_size(12).text_color(t.dim).child("No open plans")));
+      .child(this.bar(t, sum, tag.bar, 90))
+      .child(div().w(52).flex_none().text_right().font_family(MONO).text_size(11).text_color(t.muted).child(sum.total ? `${sum.done} / ${sum.total}` : "no rows"))
+      .child(div().w(40).flex_none().text_right().font_family(MONO).text_size(12).font_medium().child(sum.total ? `${pctOf(sum)}%` : "—"));
+    return v_flex()
+      .flex_none()
+      .child(head)
+      .when(!folded, (el) => el.children(plans.map((p) => this.row(t, p, 68, p.main ? "main plan" : null))));
   }
 
   // Whose plans root it is in, when the repo has more than one: jake, adam, shared.
@@ -360,7 +409,7 @@ export default class Plans extends View {
           .gap(10)
           .items_baseline()
           .child(div().flex_none().font_family(MONO).text_size(12).child(p.id))
-          .when(this.many && !p.saga, (el) => el.child(this.who(t, p)))
+          .when(this.many && !p.sagaKey, (el) => el.child(this.who(t, p)))
           .child(div().min_w(0).truncate().text_size(12).text_color(t.muted).child(p.title)),
       )
       .child(h_flex().w(164).flex_none().child(tag.el))
