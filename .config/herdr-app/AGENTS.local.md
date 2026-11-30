@@ -57,8 +57,6 @@ pane does nothing. Mod panes in the tab stay behind.
 ## Agents
 
 - Codex runs as `codex --no-daemon` (a shared daemon breaks hc identity).
-- `claude` is a shell function (`.functions`) that adds Remote Control;
-  the app's launcher runs shell functions, so menu-started agents get it.
 - The old Herdr TUI (`herdr`) is retired; don't use it.
 
 ## Resuming Claude after a reboot
