@@ -409,8 +409,8 @@ export function sortPlans(list) {
 /**
  * Every plan, by status, and the sagas they sit in:
  * { groups: { active, progress, draft, parked }, sagas: [saga], sagaOrder,
- * people }. Each group holds every live plan at that stage, a saga's main
- * plan (main: true) and members (sagaKey, sagaLabel) as well as loose ones;
+ * people }. Each group holds every live plan at that stage, a saga's
+ * members (sagaKey, sagaLabel) as well as loose ones; a saga's main plan,
  * done plans and done sagas are left out. A saga is { key, name, repo, root, folder,
  * remote, url, master, title, summary, board, plans, sagas, kind, waiting,
  * blocked, done, total, counts, agent, ticked }; repo is "" for this repo.
@@ -535,10 +535,12 @@ export function groupPlans(dump, liveKeys = [], activeWindow = 15 * 60) {
     if (s.master) s.master.main = true;
   }
 
-  // Status first: every live plan, a saga's main plan and members too, in the
-  // group for where it stands; the panel sorts each group's plans into sagas.
+  // Status first: every live plan, a saga's members too, in the group for
+  // where it stands; the panel sorts each group's plans into sagas. A saga's
+  // main plan is left out: it is the saga's book-keeping (no rows, never
+  // finished or archived), not a plan to complete.
   const groups = { active: [], progress: [], draft: [], parked: [] };
-  const inSagas = [...sagas.values()].flatMap((s) => [s.master, ...s.plans].filter(Boolean));
+  const inSagas = [...sagas.values()].flatMap((s) => s.plans);
   for (const p of [...loose, ...inSagas]) if (p.kind !== "done") groups[p.kind].push(p);
   groups.active.sort(byFlag);
   groups.progress.sort(byFlag);

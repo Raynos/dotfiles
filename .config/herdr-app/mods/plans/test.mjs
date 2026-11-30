@@ -3,7 +3,7 @@
 //   node .../test.mjs --on mini '~/projects/games/project-wildshard-meta'
 // Several folders (a tab's panes) read the first whose repo has plans.
 // Prints each status group as the panel shows it: its plans by saga, then
-// the plans in no saga. `*` marks a saga's main plan. V=1 adds each plan's
+// the plans in no saga (a saga's main plan is book-keeping, not listed). V=1 adds each plan's
 // title, State and open rows.
 import { execFileSync } from "node:child_process";
 import { DUMP, parseDump, groupPlans } from "./parse.js";
@@ -39,13 +39,10 @@ for (const [name, list] of Object.entries(data.groups)) {
   console.log(`\n${name} (${list.length})`);
   const order = data.sagaOrder.filter((k) => list.some((p) => p.sagaKey === k));
   for (const k of order) {
-    const plans = list.filter((p) => p.sagaKey === k).sort((a, b) => Number(Boolean(b.main)) - Number(Boolean(a.main)));
-    const members = plans.filter((p) => !p.main);
-    const done = members.reduce((n, p) => n + p.done, 0);
-    const total = members.reduce((n, p) => n + p.total, 0);
+    const plans = list.filter((p) => p.sagaKey === k);
     const where = plans[0].sagaRepo ? ` · in ${plans[0].sagaRepo}` : "";
-    console.log(`  ${plans[0].sagaLabel} · ${members.length} plans · ${done}/${total}${where}`);
-    for (const p of plans) line(p, p.main ? "    * " : "      ");
+    console.log(`  ${plans[0].sagaLabel}${where}`);
+    for (const p of plans) line(p, "      ");
   }
   const loose = list.filter((p) => !p.sagaKey);
   if (order.length && loose.length) console.log(`  No saga · ${loose.length} plans`);

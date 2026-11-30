@@ -1,11 +1,13 @@
-// Plans: every plan in the focused repo's plans roots (docs/plans, and each
-// person's docs/plans-<folder>), as a slide-over on the right half of the
-// window. Grouped by status (actively building, in progress, draft /
+// Plans: every plan in the current tab's repo's plans roots (docs/plans, and
+// each person's docs/plans-<folder>), as a slide-over on the right half of
+// the window. Grouped by status (actively building, in progress, draft /
 // review, parked); inside each, an outline: the plans of each saga (a
-// <NAME>-SAGA/ folder of plans with a main plan, meta J446/J543) under a
-// plain section header, then the plans in no saga under "No saga". Each shows its rows done and
-// % done; a plan or saga waiting on you or blocked says so. Click a plan for what it
-// needs from you, where it stands and what's left.
+// <NAME>-SAGA/ folder of plans, meta J446/J543) under a plain section
+// header, then the plans in no saga under "No saga". A saga's main plan is
+// its book-keeping, not a plan to finish, so it isn't listed. Each plan
+// shows its rows done and % done, and says when it waits on you or is
+// blocked. Click a plan for what it needs from you, where it stands and
+// what's left.
 //
 // The reading is parse.js (plain JS, `node test.mjs <repo>` runs it). It runs
 // on the space's machine through exec, so a space on the mini shows the
@@ -277,10 +279,8 @@ export default class Plans extends View {
     for (const k of order) {
       const list = bySaga.get(k);
       const first = list[0];
-      // The saga's main plan first; it holds no rows of its own.
-      const sorted = [...list.filter((p) => p.main), ...list.filter((p) => !p.main)];
       rows.push(this.subhead(t, first.sagaLabel, first.sagaRepo ? `in ${first.sagaRepo}` : "", first));
-      for (const p of sorted) rows.push(this.row(t, p, 62, p.main ? "main plan" : null));
+      for (const p of list) rows.push(this.row(t, p, 62));
     }
     if (order.length && loose.length) rows.push(this.subhead(t, "No saga", "", null));
     for (const p of loose) rows.push(this.row(t, p, order.length ? 62 : 46));
@@ -330,9 +330,8 @@ export default class Plans extends View {
     return div().w(w).h(5).rounded(3).bg(t.border).child(div().h(5).rounded(3).w(Math.round((w * pctOf(p)) / 100)).bg(color));
   }
 
-  // A plan's line; `note` stands in for the flag (a saga's main plan says so).
-  row(t, p, indent = 46, note = null) {
-    const tag = note ? { el: div().text_size(11).text_color(t.dim).child(`${note}${p.word ? ` · ${p.word}` : ""}`), bar: TONE.draft.bar } : this.tag(t, p);
+  row(t, p, indent = 46) {
+    const tag = this.tag(t, p);
     return h_flex()
       .id(`plans-p-${p.key}`)
       .flex_none()
