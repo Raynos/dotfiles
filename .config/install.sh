@@ -43,6 +43,8 @@ ITEMS=(
   herdr-app/mods/space-folders
   herdr-app/mods/github
   herdr-app/mods/github-button
+  herdr-app/mods/plans
+  herdr-app/mods/plans-button
   herdr-app/mods/two-pane-spaces
   herdr-app/mods/sessions
   herdr-app/mods/session-agents

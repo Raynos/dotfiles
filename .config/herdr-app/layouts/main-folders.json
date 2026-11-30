@@ -124,6 +124,16 @@
                   }
                 },
                 {
+                  "id": "plans-button",
+                  "type": "block",
+                  "size": {
+                    "px": 76
+                  },
+                  "content": {
+                    "mod": "plans-button"
+                  }
+                },
+                {
                   "id": "github-button",
                   "type": "block",
                   "size": {

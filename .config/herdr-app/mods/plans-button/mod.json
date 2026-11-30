@@ -1,0 +1,5 @@
+{
+  "place": "none",
+  "title": "Plans button",
+  "palette": [{ "title": "Plans", "command": "plans-button.toggle", "words": "docs plans overview" }]
+}

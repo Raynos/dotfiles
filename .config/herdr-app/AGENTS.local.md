@@ -22,10 +22,18 @@ the repo copy, commit, and relink a folder mod to reload it
   `themes/vibe.json`, `themes/house.json`
 - mods: `space-folders`, `github`, `github-button`, `two-pane-spaces`,
   `sessions`, `session-agents`, `session-picker`, `space-tabs` (the
-  shipped `tabs` bar, cloned)
+  shipped `tabs` bar, cloned), `plans`, `plans-button`
 
 Everything else (shipped layouts and mods, `settings.json`, state files) is
 local to this machine. `bin/herdr-app-setup` in dotfiles checks the setup.
+
+## Plans
+
+`plans` shows the focused repo's `docs/plans` as a slide-over on the right
+half: plans grouped by status, rows done and %, waiting on you or blocked.
+The Plans button in the tab bar (`plans-button`), cmd-o and the palette open
+it. Its reading is `mods/plans/parse.js`; check it without the window with
+`node mods/plans/test.mjs <repo>`. Never open it in Jake's window to test.
 
 ## Moving a tab to another space
 
