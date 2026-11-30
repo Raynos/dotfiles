@@ -44,7 +44,8 @@ itself show: meta's `<NAME>-SAGA.md` pointers to other repos' sagas are not
 followed (Jake, 2026-11-30). The Plans button in the tab bar
 (`plans-button`), cmd-o and the palette open it. Its reading is
 `mods/plans/parse.js`; check it without the window with
-`node mods/plans/test.mjs <repo>` (or `--on mini '<repo>'`). Never open it
+`node mods/plans/test.mjs <repo>` (or `--on mini '<repo>'`); it runs its
+row-shape cases first (`--cases` runs only them). Never open it
 in Jake's window to test.
 
 ## Moving a tab to another space
