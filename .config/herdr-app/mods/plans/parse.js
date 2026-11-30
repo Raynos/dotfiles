@@ -2,7 +2,10 @@
 // it, so `node mods/plans/test.mjs` can run it against a real repo.
 //
 // The conventions it reads (repo-kit's, and wildshard meta's):
-// - a plan is a `*-PLAN.md` (or `*-plan.md`) under docs/plans, named
+// - plans live under a plans root: the shared `docs/plans`, or a person's
+//   `docs/plans-<folder>` (meta PLANS-BY-PERSON, scripts/lib/plan-paths.mjs:
+//   `docs/plans-jake`, `docs/plans-adam`); a repo may have both mid-move;
+// - a plan is a `*-PLAN.md` (or `*-plan.md`) under a plans root, named
 //   `<date>-<model>-<title>-PLAN.md`; support/ holds notes, not plans; a
 //   `<!-- moved-stub -->` file is gone;
 // - `# Title`, then `> **State:** <word>, <date>: <what is true now>` (or
@@ -16,7 +19,7 @@
 //   means it waits on the person (owner: the repo's git user.name).
 //
 // Sagas (meta J446, J447, J543; AGENTS.md "A saga lives in one repo"):
-// - a saga is a `<NAME>-SAGA/` folder under docs/plans (any case on disk);
+// - a saga is a `<NAME>-SAGA/` folder under a plans root (any case on disk);
 //   its plans sit directly in it (or in its review/ or parked/); its other
 //   folders (slices/, tracker/, decisions/ ...) are notes;
 // - its main plan is the one `*-master-PLAN.md` in it, else the one plan
@@ -25,9 +28,10 @@
 //   saga stands. A member with no State line is where its main plan is;
 // - a saga folder inside a saga folder is a saga inside that saga (J447);
 // - a saga lives in one repo. Meta keeps a generated pointer for each saga
-//   in another repo, `docs/plans/<NAME>-SAGA.md` opening with
+//   in another repo, `<root>/<NAME>-SAGA.md` opening with
 //   `<!-- saga-pointer repo=<repo> saga=<NAME>-SAGA ... -->`. The dump reads
-//   that saga from the repo's checkout beside this one; with no checkout,
+//   that saga from the repo's checkout beside this one, under whichever of
+//   its plans roots holds it; with no checkout,
 //   the pointer's own tables stand in for it.
 
 // The shell script the mod runs in the repo (on the space's machine): the
@@ -39,28 +43,46 @@ root=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || root="$1"
 printf 'ROOT\t%s\n' "$root"
 printf 'OWNER\t%s\n' "$(git -C "$root" config user.name 2>/dev/null)"
 printf 'NOW\t%s\n' "$(date +%s)"
-[ -d "$root/docs/plans" ] || exit 0
-emit() {
-  printf '\036R\t%s\t%s\n' "$2" "$1"
-  git -C "$1" log --since=3.days --format='C %ct' --name-only -- "$3" 2>/dev/null
-  find "$1/$3" -type f \( -iname '*plan.md' -o -iname '*-saga.md' \) -not -path '*/support/*' | sort | while IFS= read -r f; do
-    printf '\036F\t%s\n' "\${f#$1/}"
-    cat "$f"
+# A checkout's plans roots: docs/plans and each person's docs/plans-<folder>.
+roots() {
+  for d in "$1"/docs/plans "$1"/docs/plans-*; do
+    case "\${d##*/}" in plans | plans-[a-z]*) [ -d "$d" ] && printf '%s\n' "docs/\${d##*/}" ;; esac
   done
 }
-emit "$root" "" docs/plans
+mine=$(roots "$root")
+[ -n "$mine" ] || exit 0
+# emit <checkout> <repo> <folder>...: its recent plan commits, then its plan files.
+emit() {
+  c=$1 label=$2
+  shift 2
+  printf '\036R\t%s\t%s\n' "$label" "$c"
+  git -C "$c" log --since=3.days --format='C %ct' --name-only -- "$@" 2>/dev/null
+  for sub in "$@"; do
+    find "$c/$sub" -type f \( -iname '*plan.md' -o -iname '*-saga.md' \) -not -path '*/support/*' | sort | while IFS= read -r f; do
+      printf '\036F\t%s\n' "\${f#$c/}"
+      cat "$f"
+    done
+  done
+}
+emit "$root" "" $mine
 up=$(dirname "$root")
-for p in "$root"/docs/plans/*.md; do
-  line=$(head -1 "$p" 2>/dev/null)
-  case "$line" in "<!-- saga-pointer "*) ;; *) continue ;; esac
-  repo=$(printf '%s' "$line" | sed -n 's/.* repo=\([^ ]*\).*/\1/p')
-  saga=$(printf '%s' "$line" | sed -n 's/.* saga=\([^ :]*\).*/\1/p')
-  [ -n "$repo" ] && [ -n "$saga" ] || continue
-  for c in "$up/$repo" "$up"/*/"$repo"; do
-    [ -d "$c/docs/plans" ] || continue
-    c=$(cd -P "$c" && pwd) || continue
-    d=$(ls "$c/docs/plans" | grep -ix "$saga" | head -1)
-    if [ -n "$d" ]; then emit "$c" "$repo" "docs/plans/$d"; break; fi
+for r in $mine; do
+  for p in "$root/$r"/*.md; do
+    line=$(head -1 "$p" 2>/dev/null)
+    case "$line" in "<!-- saga-pointer "*) ;; *) continue ;; esac
+    repo=$(printf '%s' "$line" | sed -n 's/.* repo=\([^ ]*\).*/\1/p')
+    saga=$(printf '%s' "$line" | sed -n 's/.* saga=\([^ :]*\).*/\1/p')
+    [ -n "$repo" ] && [ -n "$saga" ] || continue
+    found=
+    for c in "$up/$repo" "$up"/*/"$repo"; do
+      [ -d "$c/docs" ] || continue
+      c=$(cd -P "$c" && pwd) || continue
+      for sr in $(roots "$c"); do
+        d=$(ls "$c/$sr" | grep -ix "$saga" | head -1)
+        if [ -n "$d" ]; then emit "$c" "$repo" "$sr/$d"; found=1; break; fi
+      done
+      [ -n "$found" ] && break
+    done
   done
 done
 `.replace(/\\\$/g, "$");
@@ -354,6 +376,9 @@ export function parsePointer(path, text, owner = "") {
   return { path, repo, name: name.toUpperCase(), folderUrl, master, members };
 }
 
+/** The person whose plans root a path is in (`docs/plans-jake/...` → jake), or "" for the shared docs/plans. */
+export const personOf = (path) => /^docs\/plans-([a-z][a-z0-9]*)\//.exec(path)?.[1] ?? "";
+
 /** A plan's key for matching agents by name: lower case letters and digits only. */
 export const key = (s) => (s ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
@@ -374,7 +399,7 @@ export function sortPlans(list) {
 
 /**
  * Every plan, as sagas and loose plans:
- * { sagas: [saga], groups: { active, progress, draft, parked } } (done plans
+ * { sagas: [saga], groups: { active, progress, draft, parked }, people } (done plans
  * and done sagas are left out). A saga is { key, name, repo, root, folder,
  * remote, url, master, title, summary, board, plans, sagas, kind, waiting,
  * blocked, done, total, counts, agent, ticked }; repo is "" for this repo.
@@ -386,7 +411,7 @@ export function groupPlans(dump, liveKeys = [], activeWindow = 15 * 60) {
   const sagaAt = (repo, root, folder) => {
     const k = `${repo}\t${folder.toLowerCase()}`;
     if (!sagas.has(k)) {
-      sagas.set(k, { key: k, name: folder.split("/").pop().toUpperCase(), repo, root, folder, remote: false, url: null, master: null, plans: [], sagas: [], parent: null });
+      sagas.set(k, { key: k, name: folder.split("/").pop().toUpperCase(), repo, root, folder, person: personOf(folder), remote: false, url: null, master: null, plans: [], sagas: [], parent: null });
     }
     return sagas.get(k);
   };
@@ -402,7 +427,7 @@ export function groupPlans(dump, liveKeys = [], activeWindow = 15 * 60) {
     if (spot === false) continue;
     const p = parsePlan(f.path, f.text, dump.owner);
     if (!p) continue;
-    Object.assign(p, { key: `${f.repo}\t${f.path}`, repo: f.repo, root: f.root, ticked: f.ticked });
+    Object.assign(p, { key: `${f.repo}\t${f.path}`, repo: f.repo, root: f.root, ticked: f.ticked, person: personOf(f.path) });
     if (!spot) {
       if (!f.repo) loose.push(p);
       continue;
@@ -414,10 +439,17 @@ export function groupPlans(dump, liveKeys = [], activeWindow = 15 * 60) {
 
   // A pointer stands in for a saga whose repo has no checkout beside this one.
   for (const ptr of pointers) {
-    if ([...sagas.values()].some((s) => s.repo === ptr.repo && s.name === ptr.name)) continue;
-    const saga = sagaAt(ptr.repo, "", `docs/plans/${ptr.name}`);
-    Object.assign(saga, { remote: true, url: ptr.folderUrl, master: ptr.master });
-    for (const p of [ptr.master, ...ptr.members].filter(Boolean)) Object.assign(p, { key: `${ptr.repo}\t${p.path}`, repo: ptr.repo, root: "", ticked: null });
+    // A saga in another repo belongs to the person whose plans root holds its pointer.
+    const person = personOf(ptr.path);
+    const real = [...sagas.values()].find((s) => s.repo === ptr.repo && s.name === ptr.name);
+    if (real) {
+      real.person = person;
+      for (const p of real.plans) p.person = person;
+      continue;
+    }
+    const saga = sagaAt(ptr.repo, "", `${ptr.path.replace(/\/[^/]*$/, "")}/${ptr.name}`);
+    Object.assign(saga, { remote: true, url: ptr.folderUrl, master: ptr.master, person });
+    for (const p of [ptr.master, ...ptr.members].filter(Boolean)) Object.assign(p, { key: `${ptr.repo}\t${p.path}`, repo: ptr.repo, root: "", ticked: null, person });
     saga.plans.push(...ptr.members);
   }
 
@@ -481,6 +513,7 @@ export function groupPlans(dump, liveKeys = [], activeWindow = 15 * 60) {
   for (const s of top) sum(s);
   for (const s of sagas.values()) {
     delete s.parent;
+    if (s.master) Object.assign(s.master, { saga: s.name, main: true });
     for (const p of s.plans) p.saga = s.name;
   }
 
@@ -490,5 +523,8 @@ export function groupPlans(dump, liveKeys = [], activeWindow = 15 * 60) {
   groups.progress.sort(byFlag);
   groups.draft.sort(byDraft);
   groups.parked.sort(byParked);
-  return { sagas: sortPlans(top.filter((s) => s.kind !== "done")), groups };
+  const shown = top.filter((s) => s.kind !== "done");
+  // Whose plans these are: each plans root with something to show ("" is the shared docs/plans).
+  const people = [...new Set([...shown, ...Object.values(groups).flat()].map((u) => u.person ?? ""))].sort();
+  return { sagas: sortPlans(shown), groups, people };
 }
