@@ -315,6 +315,10 @@ export default class Plans extends View {
       const k = p.waiting ? TONE.waiting : TONE.blocked;
       return { el: div().text_size(11).font_semibold().px(8).py(3).rounded(5).text_color(k.fg).bg(k.bg).child(k.label), bar: k.bar };
     }
+    // Held for a go that isn't yours (a release, another plan): it can't finish on its own either.
+    if (p.held && (p.kind === "active" || p.kind === "progress")) {
+      return { el: div().text_size(11).font_semibold().px(8).py(3).rounded(5).text_color(t.muted).bg(t.hover).child("Held"), bar: TONE.draft.bar };
+    }
     if (p.kind === "active") {
       const text = p.agent ? "● agent working" : `● ticked ${ago(p.ticked, now)}`;
       return { el: div().text_size(11).text_color(TONE.live.fg).child(text), bar: TONE.live.bar };

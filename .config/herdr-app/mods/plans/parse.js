@@ -114,11 +114,28 @@ const cells = (line) => line.split("|").slice(1, -1).map((c) => c.trim());
 // Not "done when": a cell that states its done-when is an open row.
 const CLOSED = /^(done|dead|dropped|moved|parked|superseded|retired|folded|closed)\b(?!\s+when\b)/i;
 const WORKISH = /^(work|row|title|what|problem|ask|.*words|finding|build|status|done when|owner.*)$/;
-const GONE =/^(dead|dropped|moved|superseded|retired|folded)\b/i;
+// Not this plan's work now, so neither done nor open: dropped, moved, parked ...
+const GONE =/^(dead|dropped|moved|parked|superseded|retired|folded)\b/i;
 const COMMA_DONE =/,\s*\**done\b(?!\s+when\b)/i;
-const closedRow = (row) =>
-  /^~~/.test(row[0] ?? "") ||
-  row.slice(1).some((c) => CLOSED.test(c.replace(/^[*~_\s]+/, "")) || COMMA_DONE.test(c.split(/\.[*_~]*\s/)[0]));
+// A row ID: CM1, H0b, HA4a, PF21, or a lettered one like ZC-F (not a range like CM2–CM7).
+const ROW_ID = /^(?:[A-Z]{1,8}\d+[a-z]?|[A-Z]{1,8}-[A-Z0-9]+)$/;
+const ROW_ID_SRC = "[A-Z]{1,8}(?:\\d+[a-z]?|-[A-Z0-9]+)";
+// A row's state is in its other cells (Status, Done when). Its work cell
+// says what it is, and closes it only when it opens with a status written
+// as one: "**Done: ...", "**Done 2026-11-11**", "Dropped (D40)", "**Moved
+// to X**", "**Done by AC11**". So "**Dead → delete** ..." is open work, not
+// a dead row, and "moved from X" is open work brought in from another plan.
+const NAMED_CLOSED = /^(done|dropped|moved|parked|superseded|retired|folded|closed)\b(?=\s*(?:[:,(.]|\*\*|\d{4}-|$)|\s+(?:to|by|in|into|as|with|under)\b)/i;
+const NAMED_GONE = /^(dropped|moved|parked|superseded|retired|folded)\b/i;
+const cellClosed = (c, k, named) => {
+  const s = c.replace(/^[*~_\s]+/, "");
+  return k === named ? NAMED_CLOSED.test(s) : CLOSED.test(s) || COMMA_DONE.test(c.split(/\.[*_~]*\s/)[0]);
+};
+const cellGone = (c, k, named) => {
+  const s = c.replace(/^[*~_\s]+/, "");
+  return k === named ? NAMED_CLOSED.test(s) && NAMED_GONE.test(s) : GONE.test(s);
+};
+const closedRow = (row, named) => /^~~/.test(row[0] ?? "") || row.slice(1).some((c, k) => cellClosed(c, k + 1, named));
 const plain = (s) => (s ?? "")
   .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
   .replace(/[`*_]/g, "")
@@ -140,7 +157,15 @@ export function planId(path) {
   return slug.toUpperCase();
 }
 
-/** Its rows: the tables whose header's first cell is Row, # or ID. */
+/**
+ * Its rows, in the three ways plans write them:
+ * - a table whose header's first cell is Row, # or ID, and that names the
+ *   work, or whose IDs are all row IDs (`| Row | Room | Special work |`);
+ * - under `## Rows`, a heading per row (`### CM1 The shared kit`), closed
+ *   when its first line says so (`**Done** 2026-11-30, ...`);
+ * - either way, a bold note anywhere, `**CM2 Nalati: done** ...`, closes it.
+ * A row written twice (a table and a heading) counts once.
+ */
 function rows(text) {
   const lines = text.split("\n");
   const out = [];
@@ -148,8 +173,9 @@ function rows(text) {
     if (!lines[i].startsWith("|") || !/^\|[\s:-]+\|/.test(lines[i + 1] ?? "")) continue;
     const header = cells(lines[i]).map((c) => plain(c).toLowerCase());
     if (!/^(row|#|id)$/.test(header[0] ?? "")) continue;
-    // A rows table names the work (`| # | Decision |` is a list of decisions, not rows).
-    if (!header.slice(1).some((h) => WORKISH.test(h))) continue;
+    // A rows table names the work, or lists row IDs (`| # | Decision |` is a list of decisions, not rows).
+    const workish = header.slice(1).some((h) => WORKISH.test(h));
+    if (!workish && header.some((h) => /decision|question|option|answer|verdict|pick/.test(h))) continue;
     // The cell that names the row: Work, an ask's words, else the second.
     let named = header.findIndex((h, k) => k > 0 && /^(work|row|title|what|problem|ask|.*words|finding)$/.test(h));
     if (named < 0) named = 1;
@@ -160,31 +186,69 @@ function rows(text) {
       if (lines[i].startsWith("|") || !table.length) table.push(lines[i]);
       else table[table.length - 1] += ` ${lines[i].trim()}`;
     }
+    const ids = table.map((l) => plain(cells(l.startsWith("|") ? l : `|${l}|`)[0]).replace(/^~~|~~$/g, "")).filter(Boolean);
+    if (!workish && !(ids.length && ids.every((id) => ROW_ID.test(id)))) continue;
     for (const line of table) {
       const row = cells(line.startsWith("|") ? line : `|${line}|`);
       const id = plain(row[0]).replace(/^~~|~~$/g, "");
       if (!id) continue;
       const cell = row[named] ?? "";
       const bold = /\*\*(.+?)\*\*/.exec(cell)?.[1];
-      const closed = closedRow(row);
+      const closed = closedRow(row, named);
       out.push({
         id,
         title: clip(plain(bold ?? cell.split(/(?<=\.)\s/)[0]).replace(/[.:;]+$/, ""), 90),
         closed,
         // Moved to another plan, dropped, folded: not this plan's work, so not counted.
-        gone: closed && (/^~~/.test(row[0] ?? "") || row.slice(1).some((c) => GONE.test(c.replace(/^[*~_\s]+/, "")))),
+        gone: closed && (/^~~/.test(row[0] ?? "") || row.slice(1).some((c, k) => cellGone(c, k + 1, named))),
         line,
       });
     }
   }
-  return out;
+
+  // Heading rows, only inside a `## Rows` section.
+  const head = new RegExp(`^#{3,4}\\s+(~~)?\\s*\\**(${ROW_ID_SRC})\\**(?=[\\s.:~*]|$)[.:]?\\s*(.*?)\\s*(~~)?\\s*$`);
+  let inRows = false;
+  for (let i = 0; i < lines.length; i++) {
+    if (/^##\s/.test(lines[i])) inRows = /^##\s+rows\b/i.test(lines[i]);
+    const m = inRows && head.exec(lines[i]);
+    if (!m) continue;
+    let j = i + 1;
+    while (j < lines.length && !lines[j].trim()) j++;
+    const first = /^#/.test(lines[j] ?? "") ? "" : (lines[j] ?? "").replace(/^[*~_\s]+/, "");
+    const said = /[(:]\s*(done|dropped|moved|parked)\b/i.exec(m[3])?.[1] ?? "";
+    const gone = Boolean(m[1]) || GONE.test(said) || GONE.test(first);
+    const closed = gone || /^done$/i.test(said) || CLOSED.test(first);
+    out.push({ id: m[2], title: clip(plain(m[3]).replace(/[.:;]+$/, ""), 90), closed, gone, line: `${lines[i]} ${first}` });
+  }
+
+  // `**CM2 Nalati: done**`: a bold note that closes a row.
+  const note = new RegExp(`\\*\\*(${ROW_ID_SRC})\\b[^*\\n]*?:\\s*([Dd]one|[Dd]ropped|[Mm]oved|[Pp]arked)\\b[^*\\n]*\\*\\*`, "g");
+  const noted = new Map();
+  for (const n of text.matchAll(note)) noted.set(n[1], n[2].toLowerCase());
+
+  // One row per ID: done if any mention says done, else gone if any says gone.
+  const byId = new Map();
+  for (const r of out) {
+    const w = noted.get(r.id);
+    const done = (r.closed && !r.gone) || w === "done";
+    const gone = !done && (r.gone || (w && w !== "done"));
+    const had = byId.get(r.id);
+    if (!had) byId.set(r.id, { ...r, closed: done || gone, gone });
+    else {
+      const d = (had.closed && !had.gone) || done;
+      had.gone = !d && (had.gone || gone);
+      had.closed = d || had.gone;
+    }
+  }
+  return [...byId.values()];
 }
 
 /** A checklist of rows, for plans with no rows table: `- [x] **ZC1 Starter packs.** …`. */
 function checklist(text) {
   const out = [];
   for (const line of text.split("\n")) {
-    const m = /^- \[([ xX])\]\s*(~~)?\s*\*\*([A-Z]{1,8}\d+[a-z]?)\b[.:]?\s*(.*?)\*\*/.exec(line);
+    const m = /^- \[([ xX])\]\s*(~~)?\s*\*\*([A-Z]{1,8}(?:\d+[a-z]?|-[A-Z0-9]+))\b[.:]?\s*(.*?)\*\*/.exec(line);
     if (!m) continue;
     const gone = Boolean(m[2]) || /^- \[[ xX]\]\s*~~/.test(line);
     out.push({ id: m[3], title: clip(plain(m[4]).replace(/[.:;]+$/, ""), 90), closed: m[1] !== " " || gone, gone, line });
@@ -217,7 +281,9 @@ function stateOf(lines) {
 /** Who "waiting on" means: the owner's first name, or you. */
 function onYouRe(owner) {
   const who = (owner.split(/\s+/)[0] || "").replace(/[^\p{L}\p{N}-]/gu, "");
-  return new RegExp(`\\b(waiting|waits|blocked)\\s+on\\s+(${who ? `${who}|` : ""}you)\\b`, "i");
+  const him = `(${who ? `${who}|` : ""}you)`;
+  // "waiting on Jake", "blocked on you", and "held for Jake's go", "waits for Jake".
+  return new RegExp(`\\b(?:(?:waiting|waits|blocked)\\s+on|(?:held|wait|waits|waiting)\\s+for)\\s+${him}\\b`, "i");
 }
 
 /**
@@ -237,9 +303,12 @@ function judge({ path, state, done, total, open, owner }) {
   else if (seg.some((s) => /^review$/i.test(s)) || /^0review-/.test(base) || /^(draft|ready for review|review|waiting on)/.test(word)) kind = "draft";
   else if (/^(done|complete|completed|closed|archived|finished)\b/.test(word) || (total > 0 && done === total && !/^(building|in progress|active|live)/.test(word))) kind = "done";
   const stateOnYou = onYou.test(unquote(state));
-  const waiting = kind !== "draft" && (stateOnYou || open.some((r) => r.waiting));
+  // Drafts wait on review and parked plans on being picked up again: neither is flagged.
+  const waiting = kind !== "draft" && kind !== "parked" && (stateOnYou || open.some((r) => r.waiting));
   const blocked = !waiting && (/^blocked\b/.test(word) || open.some((r) => r.blocked));
-  return { word, kind, waiting, blocked };
+  // Held: stopped until someone says go ("held, 2026-11-30: CM3–CM9 wait for his go").
+  const held = !waiting && !blocked && /^(held|on hold|paused)\b/.test(word);
+  return { word, kind, waiting, blocked, held };
 }
 
 /** One plan file → what the panel shows, or null when it isn't a plan any more. */
@@ -318,7 +387,7 @@ const RANK = { active: 0, progress: 1, draft: 2, parked: 3, done: 4 };
 // building, else the plans at its own stage. Drafts' rows are proposals.
 const TIER = { active: "build", progress: "build", done: "build", draft: "draft", parked: "parked" };
 const pct = (p) => (p.total ? p.done / p.total : 0);
-const flag = (p) => (p.waiting ? 0 : p.blocked ? 1 : 2);
+const flag = (p) => (p.waiting ? 0 : p.blocked ? 1 : p.held ? 2 : 3);
 const byFlag = (a, b) => flag(a) - flag(b) || RANK[a.kind] - RANK[b.kind] || pct(b) - pct(a) || a.id.localeCompare(b.id);
 const byDraft = (a, b) => (b.drafted ?? "").localeCompare(a.drafted ?? "") || a.id.localeCompare(b.id);
 const byParked = (a, b) => pct(b) - pct(a) || a.id.localeCompare(b.id);
