@@ -39,9 +39,9 @@ and %, waiting on you or blocked. Saga headers are labels: no folding, no
 page to click into (Jake, 2026-11-30). It reads the current tab: the
 focused pane's repo if it has plans, else the first pane's that does. A saga is a `<NAME>-SAGA/` folder (meta
 J446, J543): its main plan is the `*-master-PLAN.md` or the one whose State
-says "saga master"; a saga header sums its member plans at that status. Meta's
-`<NAME>-SAGA.md` pointers are followed to that repo's checkout beside meta
-(else the pointer's tables stand in). The Plans button in the tab bar
+says "saga master" (book-keeping, not listed). Only plan files in the repo
+itself show: meta's `<NAME>-SAGA.md` pointers to other repos' sagas are not
+followed (Jake, 2026-11-30). The Plans button in the tab bar
 (`plans-button`), cmd-o and the palette open it. Its reading is
 `mods/plans/parse.js`; check it without the window with
 `node mods/plans/test.mjs <repo>` (or `--on mini '<repo>'`). Never open it

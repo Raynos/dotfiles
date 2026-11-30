@@ -27,18 +27,15 @@
 //   the saga's progress is its member plans', and its State says where the
 //   saga stands. A member with no State line is where its main plan is;
 // - a saga folder inside a saga folder is a saga inside that saga (J447);
-// - a saga lives in one repo. Meta keeps a generated pointer for each saga
-//   in another repo, `<root>/<NAME>-SAGA.md` opening with
-//   `<!-- saga-pointer repo=<repo> saga=<NAME>-SAGA ... -->`. The dump reads
-//   that saga from the repo's checkout beside this one, under whichever of
-//   its plans roots holds it; with no checkout,
-//   the pointer's own tables stand in for it.
+// - only plan files in this repo are shown. Meta's generated
+//   `<NAME>-SAGA.md` pointers to sagas in other repos (J543) are not plans
+//   and are not followed: a saga shows in the repo it lives in.
 
 // The shell script the mod runs (on the space's machine), given folders to
 // try in order; it reads the first one's repo that has plans. It prints the
-// repo root, the owner, then each repo read: its recent plan commits and
-// its plan files. Records start with \036: `R\t<repo>\t<root>` (the repo,
-// empty for this one) or `F\t<path>` (a file in the repo above).
+// repo root, the owner, then the repo's recent plan commits and its plan
+// files. Records start with \036: `R\t<repo>\t<root>` (repo is empty: this
+// one) or `F\t<path>` (a file in that repo).
 export const DUMP = String.raw`
 # A checkout's plans roots: docs/plans and each person's docs/plans-<folder>.
 roots() {
@@ -67,33 +64,13 @@ emit() {
   printf '\036R\t%s\t%s\n' "$label" "$c"
   git -C "$c" log --since=3.days --format='C %ct' --name-only -- "$@" 2>/dev/null
   for sub in "$@"; do
-    find "$c/$sub" -type f \( -iname '*plan.md' -o -iname '*-saga.md' \) -not -path '*/support/*' | sort | while IFS= read -r f; do
+    find "$c/$sub" -type f -iname '*plan.md' -not -path '*/support/*' | sort | while IFS= read -r f; do
       printf '\036F\t%s\n' "\${f#$c/}"
       cat "$f"
     done
   done
 }
 emit "$root" "" $mine
-up=$(dirname "$root")
-for r in $mine; do
-  for p in "$root/$r"/*.md; do
-    line=$(head -1 "$p" 2>/dev/null)
-    case "$line" in "<!-- saga-pointer "*) ;; *) continue ;; esac
-    repo=$(printf '%s' "$line" | sed -n 's/.* repo=\([^ ]*\).*/\1/p')
-    saga=$(printf '%s' "$line" | sed -n 's/.* saga=\([^ :]*\).*/\1/p')
-    [ -n "$repo" ] && [ -n "$saga" ] || continue
-    found=
-    for c in "$up/$repo" "$up"/*/"$repo"; do
-      [ -d "$c/docs" ] || continue
-      c=$(cd -P "$c" && pwd) || continue
-      for sr in $(roots "$c"); do
-        d=$(ls "$c/$sr" | grep -ix "$saga" | head -1)
-        if [ -n "$d" ]; then emit "$c" "$repo" "$sr/$d"; found=1; break; fi
-      done
-      [ -n "$found" ] && break
-    done
-  done
-done
 `.replace(/\\\$/g, "$");
 
 /**
@@ -330,61 +307,6 @@ export function sagaSpot(path) {
   return { folder, parent };
 }
 
-const POINTER = /^<!-- saga-pointer repo=(\S+) saga=([^\s:]+)/;
-
-/**
- * Meta's generated pointer to a saga in another repo → that saga's main plan
- * and member plans, read from the pointer's own Main plan and Member plans
- * sections. They carry no open rows; `url` is the plan on GitHub.
- */
-export function parsePointer(path, text, owner = "") {
-  const m = POINTER.exec(text);
-  if (!m) return null;
-  const [, repo, name] = m;
-  const lines = text.split("\n");
-  const folderUrl = /\((https:\/\/github\.com\/[^)]*\/tree\/[^)]*)\)/.exec(text)?.[1] ?? null;
-  const section = (h) => {
-    const at = lines.findIndex((l) => l.trim() === `## ${h}`);
-    if (at < 0) return [];
-    const end = lines.findIndex((l, i) => i > at && /^## /.test(l));
-    return lines.slice(at + 1, end < 0 ? undefined : end);
-  };
-  const plan = (file, url, state, done, total) => {
-    const p = {
-      path: `${name}/${file}`,
-      url,
-      id: planId(file),
-      title: "",
-      stated: Boolean(state) && !/^no State line$/i.test(state),
-      state: plain(state),
-      summary: summarize(state),
-      board: BOARD.exec(state)?.[0] ?? null,
-      done,
-      total,
-      open: [],
-      remote: true,
-      drafted: /^(?:0review-)?\d{4}-(\d{2}-\d{2})-/.exec(file)?.[1] ?? null,
-    };
-    return Object.assign(p, judge({ path: file, state: p.stated ? state : "", done, total, open: [], owner }));
-  };
-
-  const main = section("Main plan");
-  const link = /\[([^\]]+)\]\(([^)]+)\)/.exec(main.find((l) => /\]\(/.test(l)) ?? "");
-  const mainState = main.filter((l) => /^>/.test(l)).map((l) => l.replace(/^>\s?/, "")).join(" ");
-  const master = link ? plan(link[1], link[2], mainState, 0, 0) : null;
-
-  const members = [];
-  for (const l of section("Member plans")) {
-    if (!/^\|\s*\[/.test(l)) continue;
-    const c = cells(l);
-    const a = /\[([^\]]+)\]\(([^)]+)\)/.exec(c[0]);
-    if (!a) continue;
-    const prog = /(\d+)\s+of\s+(\d+)/.exec(c[2] ?? "");
-    members.push(plan(a[2].split("/").pop(), a[2], c[1] ?? "", Number(prog?.[1] ?? 0), Number(prog?.[2] ?? 0)));
-  }
-  return { path, repo, name: name.toUpperCase(), folderUrl, master, members };
-}
-
 /** The person whose plans root a path is in (`docs/plans-jake/...` → jake), or "" for the shared docs/plans. */
 export const personOf = (path) => /^docs\/plans-([a-z][a-z0-9]*)\//.exec(path)?.[1] ?? "";
 
@@ -412,27 +334,21 @@ export function sortPlans(list) {
  * people }. Each group holds every live plan at that stage, a saga's
  * members (sagaKey, sagaLabel) as well as loose ones; a saga's main plan,
  * done plans and done sagas are left out. A saga is { key, name, repo, root, folder,
- * remote, url, master, title, summary, board, plans, sagas, kind, waiting,
+ * master, title, summary, board, plans, sagas, kind, waiting,
  * blocked, done, total, counts, agent, ticked }; repo is "" for this repo.
  */
 export function groupPlans(dump, liveKeys = [], activeWindow = 15 * 60) {
   const sagas = new Map();
   const loose = [];
-  const pointers = [];
   const sagaAt = (repo, root, folder) => {
     const k = `${repo}\t${folder.toLowerCase()}`;
     if (!sagas.has(k)) {
-      sagas.set(k, { key: k, name: folder.split("/").pop().toUpperCase(), repo, root, folder, person: personOf(folder), remote: false, url: null, master: null, plans: [], sagas: [], parent: null });
+      sagas.set(k, { key: k, name: folder.split("/").pop().toUpperCase(), repo, root, folder, person: personOf(folder), master: null, plans: [], sagas: [], parent: null });
     }
     return sagas.get(k);
   };
 
   for (const f of dump.files) {
-    if (POINTER.test(f.text)) {
-      const ptr = parsePointer(f.path, f.text, dump.owner);
-      if (ptr) pointers.push(ptr);
-      continue;
-    }
     if (!/plan\.md$/i.test(f.path)) continue;
     const spot = sagaSpot(f.path);
     if (spot === false) continue;
@@ -448,30 +364,12 @@ export function groupPlans(dump, liveKeys = [], activeWindow = 15 * 60) {
     saga.plans.push(p);
   }
 
-  // A pointer stands in for a saga whose repo has no checkout beside this one.
-  for (const ptr of pointers) {
-    // A saga in another repo belongs to the person whose plans root holds its pointer.
-    const person = personOf(ptr.path);
-    const real = [...sagas.values()].find((s) => s.repo === ptr.repo && s.name === ptr.name);
-    if (real) {
-      real.person = person;
-      for (const p of real.plans) p.person = person;
-      continue;
-    }
-    const saga = sagaAt(ptr.repo, "", `${ptr.path.replace(/\/[^/]*$/, "")}/${ptr.name}`);
-    Object.assign(saga, { remote: true, url: ptr.folderUrl, master: ptr.master, person });
-    for (const p of [ptr.master, ...ptr.members].filter(Boolean)) Object.assign(p, { key: `${ptr.repo}\t${p.path}`, repo: ptr.repo, root: "", ticked: null, person });
-    saga.plans.push(...ptr.members);
-  }
-
   // The main plan: the one *-master-PLAN.md, else the one whose State says "saga master".
   for (const saga of sagas.values()) {
-    if (!saga.master) {
-      const named = saga.plans.filter((p) => /-master-plan\.md$/i.test(p.path));
-      const said = saga.plans.filter((p) => /\bsaga master\b/i.test(p.state));
-      saga.master = named.length === 1 ? named[0] : said.length === 1 ? said[0] : null;
-      saga.plans = saga.plans.filter((p) => p !== saga.master);
-    }
+    const named = saga.plans.filter((p) => /-master-plan\.md$/i.test(p.path));
+    const said = saga.plans.filter((p) => /\bsaga master\b/i.test(p.state));
+    saga.master = named.length === 1 ? named[0] : said.length === 1 ? said[0] : null;
+    saga.plans = saga.plans.filter((p) => p !== saga.master);
     const m = saga.master;
     // A member with no State line stands where the saga's main plan stands.
     if (m && m.kind !== "done") for (const p of saga.plans) if (!p.stated) p.kind = m.kind;

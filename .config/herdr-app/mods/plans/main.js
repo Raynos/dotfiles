@@ -65,7 +65,7 @@ function here() {
 
 // The working agents, as names to match plans by: their space, tab, pane and
 // title, and the terminal's goal= and plan= labels. Only agents in the repos
-// read (this one, and the repos its saga pointers lead to).
+// read.
 function liveKeys(roots) {
   const labels = new Map(terminals().map((t) => [t.address, t.labels ?? {}]));
   const cwds = new Map(panes().map((p) => [p.pane, p.cwd]));
@@ -452,9 +452,7 @@ export default class Plans extends View {
       );
     }
     parts.push(v_flex().gap(8).child(this.section(t, "Where it stands")).child(div().text_size(13).line_height(1.55).child(p.summary || p.word || (p.saga ? "No State line: it stands where its saga's main plan does." : "No State line."))));
-    if (p.remote) {
-      parts.push(v_flex().gap(8).child(this.section(t, "What's left")).child(div().text_size(13).text_color(t.muted).child(`Its rows are in ${p.repo}, which has no checkout here: ${p.done} of ${p.total} done.`)));
-    } else parts.push(
+    parts.push(
       v_flex()
         .gap(8)
         .child(this.section(t, "What's left", `${p.open.length} open row${p.open.length === 1 ? "" : "s"}`))
@@ -492,7 +490,7 @@ export default class Plans extends View {
         run("agent.focus", { terminal: p.agent.address });
         this.dismiss();
       }, true));
-    } else if (p.kind === "progress" && !p.waiting && !p.blocked && !p.remote) {
+    } else if (p.kind === "progress" && !p.waiting && !p.blocked) {
       buttons.push(this.button(t, "plans-start", "Start an agent to finish it", () => {
         run("tab.new", {
           name: p.id,
@@ -504,8 +502,7 @@ export default class Plans extends View {
         this.dismiss();
       }, true));
     }
-    if (local && !p.remote) buttons.push(this.button(t, "plans-open", "Open plan", () => exec("open", [`${root}/${p.path}`]).catch(() => {})));
-    if (p.url) buttons.push(this.button(t, "plans-github", "GitHub ↗", () => exec("open", [p.url]).catch(() => {})));
+    if (local) buttons.push(this.button(t, "plans-open", "Open plan", () => exec("open", [`${root}/${p.path}`]).catch(() => {})));
     if (p.board) buttons.push(this.button(t, "plans-board", "Board ↗", () => exec("open", [p.board]).catch(() => {})));
 
     return v_flex()
