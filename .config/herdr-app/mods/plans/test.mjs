@@ -1,6 +1,7 @@
 // Runs the plans mod's reader against a real repo, without Herdr:
 //   node ~/projects/dotfiles/.config/herdr-app/mods/plans/test.mjs <repo>
 //   node .../test.mjs --on mini '~/projects/games/project-wildshard-meta'
+// Several folders (a tab's panes) read the first whose repo has plans.
 // Prints each status group as the panel shows it: its plans by saga, then
 // the plans in no saga. `*` marks a saga's main plan. V=1 adds each plan's
 // title, State and open rows.
@@ -9,12 +10,12 @@ import { DUMP, parseDump, groupPlans } from "./parse.js";
 
 const args = process.argv.slice(2);
 const on = args[0] === "--on" ? (args.shift(), args.shift()) : null;
-const dir = args[0] ?? process.cwd();
+const dirs = args.length ? args : [process.cwd()];
 const t0 = Date.now();
 const opts = { encoding: "utf8", maxBuffer: 64 << 20 };
 const out = on
-  ? execFileSync("ssh", [on, `sh -s ${dir}`], { ...opts, input: DUMP })
-  : execFileSync("sh", ["-c", DUMP, "sh", dir], opts);
+  ? execFileSync("ssh", [on, `sh -s ${dirs.join(" ")}`], { ...opts, input: DUMP })
+  : execFileSync("sh", ["-c", DUMP, "sh", ...dirs], opts);
 const dump = parseDump(out);
 const data = groupPlans(dump);
 const repos = [...new Set(dump.repos.filter((r) => r.repo).map((r) => `${r.repo} (${r.root})`))];

@@ -34,21 +34,30 @@
 //   its plans roots holds it; with no checkout,
 //   the pointer's own tables stand in for it.
 
-// The shell script the mod runs in the repo (on the space's machine): the
+// The shell script the mod runs (on the space's machine), given folders to
+// try in order; it reads the first one's repo that has plans. It prints the
 // repo root, the owner, then each repo read: its recent plan commits and
 // its plan files. Records start with \036: `R\t<repo>\t<root>` (the repo,
 // empty for this one) or `F\t<path>` (a file in the repo above).
 export const DUMP = String.raw`
-root=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || root="$1"
-printf 'ROOT\t%s\n' "$root"
-printf 'OWNER\t%s\n' "$(git -C "$root" config user.name 2>/dev/null)"
-printf 'NOW\t%s\n' "$(date +%s)"
 # A checkout's plans roots: docs/plans and each person's docs/plans-<folder>.
 roots() {
   for d in "$1"/docs/plans "$1"/docs/plans-*; do
     case "\${d##*/}" in plans | plans-[a-z]*) [ -d "$d" ] && printf '%s\n' "docs/\${d##*/}" ;; esac
   done
 }
+# The folders to try, in order (the focused pane's, then the tab's other
+# panes'): the first whose repo has a plans root; else the first folder's repo.
+root=
+for cand in "$@"; do
+  r=$(git -C "$cand" rev-parse --show-toplevel 2>/dev/null) || r=$cand
+  first=\${first:-$r}
+  if [ -n "$(roots "$r")" ]; then root=$r; break; fi
+done
+root=\${root:-$first}
+printf 'ROOT\t%s\n' "$root"
+printf 'OWNER\t%s\n' "$(git -C "$root" config user.name 2>/dev/null)"
+printf 'NOW\t%s\n' "$(date +%s)"
 mine=$(roots "$root")
 [ -n "$mine" ] || exit 0
 # emit <checkout> <repo> <folder>...: its recent plan commits, then its plan files.
