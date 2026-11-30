@@ -2,9 +2,11 @@
 // it, so `node mods/plans/test.mjs` can run it against a real repo.
 //
 // The conventions it reads (repo-kit's, and wildshard meta's):
-// - a plan is a `*-PLAN.md` under docs/plans, named `<date>-<model>-<title>-PLAN.md`;
-//   support/ holds notes, not plans; a `<!-- moved-stub -->` file is gone;
-// - `# Title`, then `> **State:** <word>, <date>: <what is true now>`;
+// - a plan is a `*-PLAN.md` (or `*-plan.md`) under docs/plans, named
+//   `<date>-<model>-<title>-PLAN.md`; support/ holds notes, not plans; a
+//   `<!-- moved-stub -->` file is gone;
+// - `# Title`, then `> **State:** <word>, <date>: <what is true now>` (or
+//   repo-kit's `Status: <word> ...`);
 // - rows live in a table whose first header cell is Row, # or ID; a row is
 //   closed when its ID is struck through or a later cell starts with
 //   done/dropped/moved/... ("done `abc123`");
@@ -12,38 +14,91 @@
 // - review/ (or a `0review-` name) holds drafts, parked/ holds parked plans;
 // - "waiting on <owner>" or "blocked on <owner>" in the State or an open row
 //   means it waits on the person (owner: the repo's git user.name).
+//
+// Sagas (meta J446, J447, J543; AGENTS.md "A saga lives in one repo"):
+// - a saga is a `<NAME>-SAGA/` folder under docs/plans (any case on disk);
+//   its plans sit directly in it (or in its review/ or parked/); its other
+//   folders (slices/, tracker/, decisions/ ...) are notes;
+// - its main plan is the one `*-master-PLAN.md` in it, else the one plan
+//   whose State says "saga master". The main plan holds no rows of its own:
+//   the saga's progress is its member plans', and its State says where the
+//   saga stands. A member with no State line is where its main plan is;
+// - a saga folder inside a saga folder is a saga inside that saga (J447);
+// - a saga lives in one repo. Meta keeps a generated pointer for each saga
+//   in another repo, `docs/plans/<NAME>-SAGA.md` opening with
+//   `<!-- saga-pointer repo=<repo> saga=<NAME>-SAGA ... -->`. The dump reads
+//   that saga from the repo's checkout beside this one; with no checkout,
+//   the pointer's own tables stand in for it.
 
 // The shell script the mod runs in the repo (on the space's machine): the
-// repo root, the owner, recent plan commits, then every plan file.
+// repo root, the owner, then each repo read: its recent plan commits and
+// its plan files. Records start with \036: `R\t<repo>\t<root>` (the repo,
+// empty for this one) or `F\t<path>` (a file in the repo above).
 export const DUMP = String.raw`
 root=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || root="$1"
 printf 'ROOT\t%s\n' "$root"
 printf 'OWNER\t%s\n' "$(git -C "$root" config user.name 2>/dev/null)"
 printf 'NOW\t%s\n' "$(date +%s)"
 [ -d "$root/docs/plans" ] || exit 0
-git -C "$root" log --since=3.days --format='C %ct' --name-only -- docs/plans 2>/dev/null
-find "$root/docs/plans" -type f -name '*PLAN.md' -not -path '*/support/*' | sort | while IFS= read -r f; do
-  printf '\036%s\n' "\${f#$root/}"
-  cat "$f"
+emit() {
+  printf '\036R\t%s\t%s\n' "$2" "$1"
+  git -C "$1" log --since=3.days --format='C %ct' --name-only -- "$3" 2>/dev/null
+  find "$1/$3" -type f \( -iname '*plan.md' -o -iname '*-saga.md' \) -not -path '*/support/*' | sort | while IFS= read -r f; do
+    printf '\036F\t%s\n' "\${f#$1/}"
+    cat "$f"
+  done
+}
+emit "$root" "" docs/plans
+up=$(dirname "$root")
+for p in "$root"/docs/plans/*.md; do
+  line=$(head -1 "$p" 2>/dev/null)
+  case "$line" in "<!-- saga-pointer "*) ;; *) continue ;; esac
+  repo=$(printf '%s' "$line" | sed -n 's/.* repo=\([^ ]*\).*/\1/p')
+  saga=$(printf '%s' "$line" | sed -n 's/.* saga=\([^ :]*\).*/\1/p')
+  [ -n "$repo" ] && [ -n "$saga" ] || continue
+  for c in "$up/$repo" "$up"/*/"$repo"; do
+    [ -d "$c/docs/plans" ] || continue
+    c=$(cd -P "$c" && pwd) || continue
+    d=$(ls "$c/docs/plans" | grep -ix "$saga" | head -1)
+    if [ -n "$d" ]; then emit "$c" "$repo" "docs/plans/$d"; break; fi
+  done
 done
 `.replace(/\\\$/g, "$");
 
-/** The script's output: { root, owner, now (s), commits: Map(path → newest commit s), files: [{ path, text }] }. */
+/**
+ * The script's output: { root, owner, now (s), repos: [{ repo, root }],
+ * files: [{ repo, root, path, text, ticked }] }. repo is "" for the focused
+ * repo; ticked is the file's newest commit in the last 3 days (s), or null.
+ */
 export function parseDump(out) {
-  const [head, ...bodies] = out.split("\x1e");
-  const res = { root: "", owner: "", now: Math.floor(Date.now() / 1000), commits: new Map(), files: [] };
-  let at = 0;
+  const [head, ...recs] = out.split("\x1e");
+  const res = { root: "", owner: "", now: Math.floor(Date.now() / 1000), repos: [], files: [] };
   for (const line of head.split("\n")) {
     if (line.startsWith("ROOT\t")) res.root = line.slice(5);
     else if (line.startsWith("OWNER\t")) res.owner = line.slice(6).trim();
     else if (line.startsWith("NOW\t")) res.now = Number(line.slice(4)) || res.now;
-    else if (/^C \d+$/.test(line)) at = Number(line.slice(2));
-    else if (line.trim() && at && !res.commits.has(line.trim())) res.commits.set(line.trim(), at);
   }
-  for (const body of bodies) {
-    const nl = body.indexOf("\n");
-    res.files.push({ path: body.slice(0, nl), text: body.slice(nl + 1) });
+  let repo = null;
+  for (const rec of recs) {
+    const nl = rec.indexOf("\n");
+    const line = nl < 0 ? rec : rec.slice(0, nl);
+    const body = nl < 0 ? "" : rec.slice(nl + 1);
+    if (line.startsWith("R\t")) {
+      const [, name, root] = line.split("\t");
+      repo = { repo: name, root, commits: new Map() };
+      res.repos.push(repo);
+      // git names paths as committed; the disk may spell a folder in another case.
+      let at = 0;
+      for (const l of body.split("\n")) {
+        if (/^C \d+$/.test(l)) at = Number(l.slice(2));
+        else if (l.trim() && at && !repo.commits.has(l.trim().toLowerCase())) repo.commits.set(l.trim().toLowerCase(), at);
+      }
+    } else if (line.startsWith("F\t") && repo) {
+      const path = line.slice(2);
+      res.files.push({ repo: repo.repo, root: repo.root, path, text: body, ticked: repo.commits.get(path.toLowerCase()) ?? null });
+    }
   }
+  for (const r of res.repos) delete r.commits;
   return res;
 }
 
@@ -63,6 +118,7 @@ const plain = (s) => (s ?? "")
   .trim();
 const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1).replace(/\s+\S*$/, "")}…` : s);
 const unquote = (s) => s.replace(/"[^"\n]*"|“[^”\n]*”|`[^`\n]*`/g, "");
+const BOARD = /https:\/\/claude\.ai\/artifact\/[A-Za-z0-9]+/;
 
 /** The plan's short name, as the repos write it: `2026-11-28-opus-play-in-30s-PLAN.md` → PLAY-IN-30S, a QA day → QA 11-24. */
 export function planId(path) {
@@ -128,38 +184,76 @@ function checklist(text) {
   return out;
 }
 
+// What is true now: the State without its lead ("in progress, 2026-11-29: ").
+const summarize = (state) => clip(plain(state.replace(/^[^:]{0,80}?\d{4}-\d{2}-\d{2}[^:]{0,40}:\s*/, "").replace(/^[a-z ]{1,30}:\s*/i, "")), 320);
+
+const STATE_START = /^(?:>\s*)?(?:\*\*)?(?:State|Status):(?:\*\*)?\s*(.*)$/;
+
 /**
- * One plan file → what the panel shows, or null when it isn't a plan any more.
- * kind: "active" | "progress" | "draft" | "parked" | "done" (active is decided later, with agents and commits).
+ * A plan's State, both styles: `> **State:** x` (its `>` lines after it, up
+ * to the next `> **Field:**`) or `**State:** x` / `Status: x` (its lines up
+ * to a blank line). Raw markdown, or "" when the plan has none.
  */
+function stateOf(lines) {
+  const at = lines.findIndex((l) => STATE_START.test(l));
+  if (at < 0) return "";
+  const quoted = lines[at].startsWith(">");
+  const parts = [STATE_START.exec(lines[at])[1]];
+  for (const l of lines.slice(at + 1)) {
+    if (quoted ? !/^>\s*\S/.test(l) || /^>\s*\*\*[A-Z][\w ]*:\*\*/.test(l) : !l.trim() || /^(#|\||>|\*\*[A-Z][\w ]*:\*\*)/.test(l)) break;
+    parts.push(l.replace(/^>\s?/, ""));
+  }
+  return parts.join(" ").replace(/^\s*\**\s*/, "");
+}
+
+/** Who "waiting on" means: the owner's first name, or you. */
+function onYouRe(owner) {
+  const who = (owner.split(/\s+/)[0] || "").replace(/[^\p{L}\p{N}-]/gu, "");
+  return new RegExp(`\\b(waiting|waits|blocked)\\s+on\\s+(${who ? `${who}|` : ""}you)\\b`, "i");
+}
+
+/**
+ * Where a plan stands from its State, folder and rows: kind is "progress" |
+ * "draft" | "parked" | "done" ("active" is decided later, with agents and
+ * commits). The State's lead ("draft, parked (J366 ...): ...") is read up to
+ * its first colon, bracket or date, so "draft, parked" is parked.
+ */
+function judge({ path, state, done, total, open, owner }) {
+  const onYou = onYouRe(owner);
+  const word = (/^([a-z][a-z ]*?)(?=[,:.(]|\s+\d|$)/i.exec(plain(state))?.[1] ?? "").trim().toLowerCase();
+  const lead = plain(state).split(/[:(]|\d{4}-\d{2}/)[0].toLowerCase();
+  const seg = path.split("/");
+  const base = seg[seg.length - 1];
+  let kind = "progress";
+  if (seg.some((s) => /^parked$/i.test(s)) || /^(parked|later)\b/.test(word) || /\bparked\b/.test(lead)) kind = "parked";
+  else if (seg.some((s) => /^review$/i.test(s)) || /^0review-/.test(base) || /^(draft|ready for review|review|waiting on)/.test(word)) kind = "draft";
+  else if (/^(done|complete|completed|closed|archived|finished)\b/.test(word) || (total > 0 && done === total && !/^(building|in progress|active|live)/.test(word))) kind = "done";
+  const stateOnYou = onYou.test(unquote(state));
+  const waiting = kind !== "draft" && (stateOnYou || open.some((r) => r.waiting));
+  const blocked = !waiting && (/^blocked\b/.test(word) || open.some((r) => r.blocked));
+  return { word, kind, waiting, blocked };
+}
+
+/** One plan file → what the panel shows, or null when it isn't a plan any more. */
 export function parsePlan(path, text, owner = "") {
   if (/^<!-- moved-stub/.test(text)) return null;
-  const who = (owner.split(/\s+/)[0] || "").replace(/[^\p{L}\p{N}-]/gu, "");
-  const onYou = new RegExp(`\\b(waiting|waits|blocked)\\s+on\\s+(${who ? `${who}|` : ""}you)\\b`, "i");
+  const onYou = onYouRe(owner);
   const blockedRe = /\bblocked\b/i;
 
   const lines = text.split("\n");
   const title = plain(lines.find((l) => /^# /.test(l))?.slice(2) ?? "");
-  const at = lines.findIndex((l) => /^>?\s*\*\*State:\*\*/.test(l));
-  let state = "";
-  if (at >= 0) {
-    const block = [lines[at]];
-    for (let i = at + 1; i < lines.length && /^>\s*\S/.test(lines[i]) && !/^>\s*\*\*\w+:\*\*/.test(lines[i]); i++) block.push(lines[i]);
-    state = block.map((l) => l.replace(/^>\s?/, "")).join(" ").replace(/^\s*\*\*State:\*\*\s*\**\s*/, "");
-  }
-  const word = (/^([a-z][a-z ]*?)(?=[,:.(]|\s+\d|$)/i.exec(plain(state))?.[1] ?? "").trim().toLowerCase();
-  const summary = clip(plain(state.replace(/^[^:]*?\d{4}-\d{2}-\d{2}[^:]*:\s*/, "").replace(/^[a-z ]+:\s*/i, "")), 320);
-  const board = /https:\/\/claude\.ai\/artifact\/[A-Za-z0-9]+/.exec(state)?.[0]
-    ?? /https:\/\/claude\.ai\/artifact\/[A-Za-z0-9]+/.exec(lines.slice(0, 40).join("\n"))?.[0] ?? null;
+  const state = stateOf(lines);
+  const summary = summarize(state);
+  const board = BOARD.exec(state)?.[0] ?? BOARD.exec(lines.slice(0, 40).join("\n"))?.[0] ?? null;
 
   // A rows table counts; else the Progress line; else a checklist of rows.
   const progress = /\*\*Progress:\*\*\s*\**\s*(\d+)\s+of\s+(\d+)/.exec(text);
-  let all = rows(text);
-  if (!all.length) all = checklist(text);
+  const table = rows(text);
+  let all = table.length ? table : checklist(text);
   all = all.filter((r) => !r.gone);
   let done = all.filter((r) => r.closed).length;
   let total = all.length;
-  if (progress && !rows(text).length) {
+  if (progress && !table.length) {
     done = Number(progress[1]);
     total = Number(progress[2]);
   }
@@ -170,55 +264,231 @@ export function parsePlan(path, text, owner = "") {
     blocked: !onYou.test(unquote(r.line)) && blockedRe.test(unquote(r.line.split("|").slice(2).join("|"))),
   }));
 
-  const seg = path.split("/");
-  const base = seg[seg.length - 1];
-  let kind = "progress";
-  if (seg.includes("parked") || /^(parked|later)\b/.test(word)) kind = "parked";
-  else if (seg.includes("review") || /^0review-/.test(base) || /^(draft|ready for review|review|waiting on)/.test(word)) kind = "draft";
-  else if (/^(done|complete|completed|closed|archived)\b/.test(word) || (total > 0 && done === total && !/^(building|in progress|active|live)/.test(word))) kind = "done";
-
-  const stateOnYou = onYou.test(unquote(state));
-  const waiting = kind !== "draft" && (stateOnYou || open.some((r) => r.waiting));
-  const blocked = !waiting && (/^blocked\b/.test(word) || open.some((r) => r.blocked));
+  const base = path.split("/").pop();
   return {
     path,
     id: planId(path),
     title,
-    word,
+    stated: Boolean(state.trim()),
+    state: plain(state),
     summary,
     board,
     done,
     total,
     open,
-    kind,
-    waiting,
-    blocked,
+    ...judge({ path, state, done, total, open, owner }),
     drafted: /^(?:0review-)?\d{4}-(\d{2}-\d{2})-/.exec(base)?.[1] ?? null,
   };
+}
+
+/**
+ * Where a plan file sits among sagas: null when in no saga, false when in a
+ * saga's notes folder (not a plan), else { folder, parent } (the innermost
+ * saga folder, and the saga folder around it or null).
+ */
+export function sagaSpot(path) {
+  const seg = path.split("/");
+  const at = [];
+  for (let i = 2; i < seg.length - 1; i++) if (/-saga$/i.test(seg[i])) at.push(i);
+  if (!at.length) return null;
+  const j = at[at.length - 1];
+  const rest = seg.slice(j + 1);
+  if (rest.length > 2 || (rest.length === 2 && !/^(review|parked)$/i.test(rest[0]))) return false;
+  const folder = seg.slice(0, j + 1).join("/");
+  const parent = at.length > 1 ? seg.slice(0, at[at.length - 2] + 1).join("/") : null;
+  return { folder, parent };
+}
+
+const POINTER = /^<!-- saga-pointer repo=(\S+) saga=([^\s:]+)/;
+
+/**
+ * Meta's generated pointer to a saga in another repo → that saga's main plan
+ * and member plans, read from the pointer's own Main plan and Member plans
+ * sections. They carry no open rows; `url` is the plan on GitHub.
+ */
+export function parsePointer(path, text, owner = "") {
+  const m = POINTER.exec(text);
+  if (!m) return null;
+  const [, repo, name] = m;
+  const lines = text.split("\n");
+  const folderUrl = /\((https:\/\/github\.com\/[^)]*\/tree\/[^)]*)\)/.exec(text)?.[1] ?? null;
+  const section = (h) => {
+    const at = lines.findIndex((l) => l.trim() === `## ${h}`);
+    if (at < 0) return [];
+    const end = lines.findIndex((l, i) => i > at && /^## /.test(l));
+    return lines.slice(at + 1, end < 0 ? undefined : end);
+  };
+  const plan = (file, url, state, done, total) => {
+    const p = {
+      path: `${name}/${file}`,
+      url,
+      id: planId(file),
+      title: "",
+      stated: Boolean(state) && !/^no State line$/i.test(state),
+      state: plain(state),
+      summary: summarize(state),
+      board: BOARD.exec(state)?.[0] ?? null,
+      done,
+      total,
+      open: [],
+      remote: true,
+      drafted: /^(?:0review-)?\d{4}-(\d{2}-\d{2})-/.exec(file)?.[1] ?? null,
+    };
+    return Object.assign(p, judge({ path: file, state: p.stated ? state : "", done, total, open: [], owner }));
+  };
+
+  const main = section("Main plan");
+  const link = /\[([^\]]+)\]\(([^)]+)\)/.exec(main.find((l) => /\]\(/.test(l)) ?? "");
+  const mainState = main.filter((l) => /^>/.test(l)).map((l) => l.replace(/^>\s?/, "")).join(" ");
+  const master = link ? plan(link[1], link[2], mainState, 0, 0) : null;
+
+  const members = [];
+  for (const l of section("Member plans")) {
+    if (!/^\|\s*\[/.test(l)) continue;
+    const c = cells(l);
+    const a = /\[([^\]]+)\]\(([^)]+)\)/.exec(c[0]);
+    if (!a) continue;
+    const prog = /(\d+)\s+of\s+(\d+)/.exec(c[2] ?? "");
+    members.push(plan(a[2].split("/").pop(), a[2], c[1] ?? "", Number(prog?.[1] ?? 0), Number(prog?.[2] ?? 0)));
+  }
+  return { path, repo, name: name.toUpperCase(), folderUrl, master, members };
 }
 
 /** A plan's key for matching agents by name: lower case letters and digits only. */
 export const key = (s) => (s ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
-/** Every plan, grouped: active, progress, draft, parked (done plans are left out). */
+const RANK = { active: 0, progress: 1, draft: 2, parked: 3, done: 4 };
+// The rows a saga's bar counts: its building plans (and done ones) when it is
+// building, else the plans at its own stage. Drafts' rows are proposals.
+const TIER = { active: "build", progress: "build", done: "build", draft: "draft", parked: "parked" };
+const pct = (p) => (p.total ? p.done / p.total : 0);
+const flag = (p) => (p.waiting ? 0 : p.blocked ? 1 : 2);
+const byFlag = (a, b) => flag(a) - flag(b) || RANK[a.kind] - RANK[b.kind] || pct(b) - pct(a) || a.id.localeCompare(b.id);
+const byDraft = (a, b) => (b.drafted ?? "").localeCompare(a.drafted ?? "") || a.id.localeCompare(b.id);
+const byParked = (a, b) => pct(b) - pct(a) || a.id.localeCompare(b.id);
+
+/** A list of plans in the panel's order: by stage, then waiting and blocked first, then the furthest along. */
+export function sortPlans(list) {
+  return [...list].sort((a, b) => RANK[a.kind] - RANK[b.kind] || (a.kind === "draft" ? byDraft(a, b) : a.kind === "parked" ? byParked(a, b) : byFlag(a, b)));
+}
+
+/**
+ * Every plan, as sagas and loose plans:
+ * { sagas: [saga], groups: { active, progress, draft, parked } } (done plans
+ * and done sagas are left out). A saga is { key, name, repo, root, folder,
+ * remote, url, master, title, summary, board, plans, sagas, kind, waiting,
+ * blocked, done, total, counts, agent, ticked }; repo is "" for this repo.
+ */
 export function groupPlans(dump, liveKeys = [], activeWindow = 15 * 60) {
-  const plans = dump.files.map((f) => parsePlan(f.path, f.text, dump.owner)).filter(Boolean);
-  const groups = { active: [], progress: [], draft: [], parked: [] };
-  for (const p of plans) {
-    if (p.kind === "done") continue;
-    p.ticked = dump.commits.get(p.path) ?? null;
-    if (p.kind === "progress") {
-      const k = key(p.id);
-      p.agent = k.length >= 4 ? liveKeys.find((a) => a.key.includes(k)) ?? null : null;
-      if (p.agent || (p.ticked && dump.now - p.ticked < activeWindow)) p.kind = "active";
+  const sagas = new Map();
+  const loose = [];
+  const pointers = [];
+  const sagaAt = (repo, root, folder) => {
+    const k = `${repo}\t${folder.toLowerCase()}`;
+    if (!sagas.has(k)) {
+      sagas.set(k, { key: k, name: folder.split("/").pop().toUpperCase(), repo, root, folder, remote: false, url: null, master: null, plans: [], sagas: [], parent: null });
     }
-    groups[p.kind].push(p);
+    return sagas.get(k);
+  };
+
+  for (const f of dump.files) {
+    if (POINTER.test(f.text)) {
+      const ptr = parsePointer(f.path, f.text, dump.owner);
+      if (ptr) pointers.push(ptr);
+      continue;
+    }
+    if (!/plan\.md$/i.test(f.path)) continue;
+    const spot = sagaSpot(f.path);
+    if (spot === false) continue;
+    const p = parsePlan(f.path, f.text, dump.owner);
+    if (!p) continue;
+    Object.assign(p, { key: `${f.repo}\t${f.path}`, repo: f.repo, root: f.root, ticked: f.ticked });
+    if (!spot) {
+      if (!f.repo) loose.push(p);
+      continue;
+    }
+    const saga = sagaAt(f.repo, f.root, spot.folder);
+    if (spot.parent) saga.parent = sagaAt(f.repo, f.root, spot.parent);
+    saga.plans.push(p);
   }
-  const pct = (p) => (p.total ? p.done / p.total : 0);
-  // Waiting on you and blocked first, then the furthest along.
-  const flag = (p) => (p.waiting ? 0 : p.blocked ? 1 : 2);
-  for (const g of [groups.active, groups.progress]) g.sort((a, b) => flag(a) - flag(b) || pct(b) - pct(a) || a.id.localeCompare(b.id));
-  groups.draft.sort((a, b) => (b.drafted ?? "").localeCompare(a.drafted ?? "") || a.id.localeCompare(b.id));
-  groups.parked.sort((a, b) => pct(b) - pct(a) || a.id.localeCompare(b.id));
-  return groups;
+
+  // A pointer stands in for a saga whose repo has no checkout beside this one.
+  for (const ptr of pointers) {
+    if ([...sagas.values()].some((s) => s.repo === ptr.repo && s.name === ptr.name)) continue;
+    const saga = sagaAt(ptr.repo, "", `docs/plans/${ptr.name}`);
+    Object.assign(saga, { remote: true, url: ptr.folderUrl, master: ptr.master });
+    for (const p of [ptr.master, ...ptr.members].filter(Boolean)) Object.assign(p, { key: `${ptr.repo}\t${p.path}`, repo: ptr.repo, root: "", ticked: null });
+    saga.plans.push(...ptr.members);
+  }
+
+  // The main plan: the one *-master-PLAN.md, else the one whose State says "saga master".
+  for (const saga of sagas.values()) {
+    if (!saga.master) {
+      const named = saga.plans.filter((p) => /-master-plan\.md$/i.test(p.path));
+      const said = saga.plans.filter((p) => /\bsaga master\b/i.test(p.state));
+      saga.master = named.length === 1 ? named[0] : said.length === 1 ? said[0] : null;
+      saga.plans = saga.plans.filter((p) => p !== saga.master);
+    }
+    const m = saga.master;
+    // A member with no State line stands where the saga's main plan stands.
+    if (m && m.kind !== "done") for (const p of saga.plans) if (!p.stated) p.kind = m.kind;
+    if (saga.parent) saga.parent.sagas.push(saga);
+  }
+
+  // Who's on it: a working agent named for the plan, or a tick in the last 15 min.
+  const live = (p) => {
+    p.ticked ??= null;
+    p.agent = null;
+    if (p.kind !== "progress") return;
+    const k = key(p.id);
+    p.agent = k.length >= 4 ? liveKeys.find((a) => a.key.includes(k)) ?? null : null;
+    if (p.agent || (p.ticked && dump.now - p.ticked < activeWindow)) p.kind = "active";
+  };
+  for (const p of loose) live(p);
+  for (const saga of sagas.values()) for (const p of saga.plans) live(p);
+
+  // A saga stands where its furthest-along live plan or inner saga stands.
+  const sum = (saga) => {
+    for (const s of saga.sagas) sum(s);
+    const m = saga.master;
+    const units = [...saga.plans, ...saga.sagas];
+    const livePlans = units.filter((u) => u.kind !== "done");
+    // With no live member it stands where its main plan does.
+    saga.kind = livePlans.length
+      ? livePlans.reduce((k, u) => (RANK[u.kind] < RANK[k] ? u.kind : k), "done")
+      : m?.kind === "progress" || m?.kind === "draft" || m?.kind === "parked" ? m.kind : "done";
+    const sk = key(saga.name.replace(/-saga$/i, ""));
+    saga.agent = units.find((u) => u.agent)?.agent ?? (sk.length >= 4 ? liveKeys.find((a) => a.key.includes(sk)) ?? null : null);
+    if (saga.agent && saga.kind === "progress") saga.kind = "active";
+    const tier = TIER[saga.kind];
+    const counted = units.filter((u) => TIER[u.kind] === tier);
+    saga.done = counted.reduce((n, u) => n + u.done, 0);
+    saga.total = counted.reduce((n, u) => n + u.total, 0);
+    saga.waiting = Boolean(m?.waiting) || livePlans.some((u) => u.waiting);
+    saga.blocked = !saga.waiting && (Boolean(m?.blocked) || livePlans.some((u) => u.blocked));
+    saga.ticked = Math.max(0, ...units.map((u) => u.ticked ?? 0), m?.ticked ?? 0) || null;
+    saga.counts = { active: 0, progress: 0, draft: 0, parked: 0, done: 0 };
+    for (const p of saga.plans) saga.counts[p.kind]++;
+    saga.id = saga.name;
+    saga.title = m?.title || "";
+    saga.summary = m?.summary || "";
+    saga.board = m?.board ?? null;
+    saga.drafted = m?.drafted ?? null;
+    saga.plans = sortPlans(saga.plans);
+    saga.sagas = sortPlans(saga.sagas);
+  };
+  const top = [...sagas.values()].filter((s) => !s.parent);
+  for (const s of top) sum(s);
+  for (const s of sagas.values()) {
+    delete s.parent;
+    for (const p of s.plans) p.saga = s.name;
+  }
+
+  const groups = { active: [], progress: [], draft: [], parked: [] };
+  for (const p of loose) if (p.kind !== "done") groups[p.kind].push(p);
+  groups.active.sort(byFlag);
+  groups.progress.sort(byFlag);
+  groups.draft.sort(byDraft);
+  groups.parked.sort(byParked);
+  return { sagas: sortPlans(top.filter((s) => s.kind !== "done")), groups };
 }
