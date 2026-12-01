@@ -13,6 +13,25 @@ import { DUMP, parseDump, groupPlans, parsePlan } from "./parse.js";
 // (`titles` checks the title of an open row).
 const plan = (body) => `# P\n\n> **State:** in progress, 2026-11-30.\n\n${body}\n`;
 const CASES = [
+  ["a summary table with no state; the row headings say done", plan(`| Row | Saves | Cost |
+|---|---|---|
+| FER1 | 60 min | 15 min |
+| FER2 | 3 min | 1 h |
+| FER3 | 7 min | 15 min |
+
+## Rows
+
+### FER1. Production goes straight after the tag
+
+done \`4b4d5dacb\`.
+
+### FER2. Cook ahead
+
+Open: waits on the tour.
+
+### FER3. Cut while red
+
+done \`b9634ca81\`.`), { done: 2, total: 3, open: ["FER2"] }],
   ["rows table, closed by a Status cell", plan(`## Rows
 
 | Row | Work | Done when | Status |

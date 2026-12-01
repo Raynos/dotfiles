@@ -125,7 +125,7 @@ const ROW_ID_SRC = "[A-Z]{1,8}(?:\\d+[a-z]?|-[A-Z0-9]+)";
 // as one: "**Done: ...", "**Done 2026-11-11**", "Dropped (D40)", "**Moved
 // to X**", "**Done by AC11**". So "**Dead → delete** ..." is open work, not
 // a dead row, and "moved from X" is open work brought in from another plan.
-const NAMED_CLOSED = /^(done|dropped|moved|parked|superseded|retired|folded|closed)\b(?=\s*(?:[:,(.]|\*\*|\d{4}-|$)|\s+(?:to|by|in|into|as|with|under)\b)/i;
+const NAMED_CLOSED = /^(done|dropped|moved|parked|superseded|retired|folded|closed)\b(?=\s*(?:[:,(.]|\*\*|\d{4}-|$)|\s+(?:to|by|in|into|as|with|under)\b|\s+`?[0-9a-f]{7,40}\b)/i;
 const NAMED_GONE = /^(dropped|moved|parked|superseded|retired|folded)\b/i;
 const cellClosed = (c, k, named) => {
   const s = c.replace(/^[*~_\s]+/, "");
@@ -179,6 +179,8 @@ function rows(text) {
     if (!workish && header.some((h) => /decision|question|option|answer|verdict|pick/.test(h))) continue;
     // The cell that names the row: Work, an ask's words, else the second.
     let named = header.findIndex((h, k) => k > 0 && /^(work|row|title|what|problem|ask|.*words|finding)$/.test(h));
+    // A table with no state column (a summary: `| Row | Work | Saves | Work |`) leaves a row's state to its heading.
+    const stateless = !header.some((h) => /^(state|status|done|progress|owner.*|build|verdict)$/.test(h));
     if (named < 0) named = 1;
     // A long row can wrap onto lines that don't start with `|`: they belong to
     // the row above. A blank line or a heading ends the table.
@@ -203,6 +205,7 @@ function rows(text) {
         // Moved to another plan, dropped, folded: not this plan's work, so not counted.
         gone: closed && (/^~~/.test(row[0] ?? "") || row.slice(1).some((c, k) => cellGone(c, k + 1, named))),
         line,
+        stateless,
       });
     }
   }
@@ -234,7 +237,7 @@ function rows(text) {
   for (const n of text.matchAll(note)) noted.set(n[1], n[2].toLowerCase());
 
   // One row per ID. The first table that lists an ID owns it (two tables:
-  // done if either says done); a heading counts only for IDs no table lists.
+  // done if either says done); a heading counts for IDs no table lists.
   // A bold note closes a row its own line left open.
   const byId = new Map();
   const add = (r) => {
@@ -244,7 +247,10 @@ function rows(text) {
     Object.assign(had, { closed: true, gone: false });
   };
   for (const r of out) add(r);
-  for (const r of heads) if (!byId.has(r.id)) add(r);
+  // A heading also closes a row whose table has no state column: a summary table
+  // (FAST-ENGINE-RELEASE's `| Row | Work | Saves | Work |`) lists every ID, and its
+  // `### FER1` sections say done. A table that states a row's state still wins.
+  for (const r of heads) if (!byId.has(r.id) || byId.get(r.id).stateless) add(r);
   for (const r of byId.values()) {
     const w = noted.get(r.id);
     if (!w || r.closed) continue;
