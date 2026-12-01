@@ -47,3 +47,13 @@ if [ "$(uname)" = Darwin ]; then
 else
     export NODE_COMPILE_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/node-compile-cache"
 fi
+
+# The team board: `vb serve` on the Mac mini (board/install.sh), behind
+# tailscale serve on port 4443. The mini reaches it at its local URL,
+# every other machine through the tailnet. A bare `vb` uses BOARD_URL.
+# Herdr terminals don't load this file: see agent-common/board.md.
+if [ "$(uname)" = Darwin ] && [ "$(scutil --get LocalHostName 2>/dev/null)" = Jakes-Mac-Mini ]; then
+    export BOARD_URL="http://127.0.0.1:4100/api/board"
+else
+    export BOARD_URL="https://mini.tailb7b388.ts.net:4443/api/board"
+fi
