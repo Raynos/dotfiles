@@ -1,0 +1,48 @@
+// The raynos tailnet's access controls (raynos2@gmail.com's tailnet).
+//
+// Kept here, applied by hand: paste this whole file into
+// https://login.tailscale.com/admin/acls/file and save. It replaces the
+// default allow-all policy (wildshard meta BOARD-ON-MINI BM3). If the
+// console holds rules beyond the default, carry them over first.
+//
+// - Members (Jake's own devices) reach everything, as with the default.
+// - Anyone the Mac mini is shared with (autogroup:shared: Adam) reaches
+//   only the team board, https://mini.tailb7b388.ts.net:4443, and not
+//   SSH (22) or any other port on the mini.
+//
+// The mini's tailnet IP is 100.89.167.110; the board is board/install.sh.
+{
+	"grants": [
+		// Jake's own devices: everything, both ways.
+		{
+			"src": ["autogroup:member"],
+			"dst": ["*"],
+			"ip":  ["*"]
+		},
+		// Shared-in users: the board's port on the mini, nothing else.
+		{
+			"src": ["autogroup:shared"],
+			"dst": ["100.89.167.110"],
+			"ip":  ["tcp:4443"]
+		}
+	],
+
+	// Tailscale SSH, as in the default policy.
+	"ssh": [
+		{
+			"action": "check",
+			"src":    ["autogroup:member"],
+			"dst":    ["autogroup:self"],
+			"users":  ["autogroup:nonroot", "root"]
+		}
+	],
+
+	// Checked on every save: Jake's login still reaches the mini's SSH
+	// and the board.
+	"tests": [
+		{
+			"src":    "raynos2@gmail.com",
+			"accept": ["100.89.167.110:22", "100.89.167.110:4443"]
+		}
+	]
+}
