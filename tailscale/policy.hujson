@@ -37,6 +37,15 @@
 		}
 	],
 
+	// Kept from the console's policy as of 2026-12-01: members control
+	// Funnel on their own devices.
+	"nodeAttrs": [
+		{
+			"target": ["autogroup:member"],
+			"attr":   ["funnel"]
+		}
+	],
+
 	// Checked on every save: Jake's login still reaches the mini's SSH
 	// and the board.
 	"tests": [
