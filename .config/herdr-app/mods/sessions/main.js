@@ -10,7 +10,7 @@
 // (top left), in file order.
 // Click a session to go to it (the space you were last in there, or a new one
 // if it has none: on its machine, if it names one). Right-click one to move
-// the space in front into it, or to edit or delete it. New sessions are rare:
+// the space in front into it, pin or unpin it, or edit or delete it. New sessions are rare:
 // add them to the file below (ask an agent). A new space
 // joins the session in front. Going to a space another way (an agent's
 // notification, a key) brings its session in front.
@@ -219,7 +219,7 @@ export default class Sessions extends View {
           else if (from && from !== k.name) this.reorder(from, k.name);
           cx.notify();
         })
-        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "sessions", kind: "popup", width: 260, height: 160, props: { menu: k.name } }); });
+        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "sessions", kind: "popup", width: 260, height: 196, props: { menu: k.name } }); });
     };
     const stop = (_e, cx) => cx.stop_propagation();
     const more = h_flex().id("session-more").h(26).px(10).gap(6).flex_none().items_center().rounded(7).cursor_pointer()
@@ -261,7 +261,7 @@ export default class Sessions extends View {
         .on_click(() => { closeOverlay(overlay); this.go(k.name); })
         .on_mouse_down("right", (_e, cx) => {
           cx.stop_propagation(); closeOverlay(overlay);
-          openOverlay({ mod: "sessions", kind: "popup", width: 260, height: 160, props: { menu: k.name } });
+          openOverlay({ mod: "sessions", kind: "popup", width: 260, height: 196, props: { menu: k.name } });
         })
         .when(Boolean(k.machine), (el) => el.child(svg("mods/workspace-chrome/server.svg").size(12).flex_none()))
         .child(k.name)));
@@ -286,6 +286,8 @@ export default class Sessions extends View {
     return v_flex().id("session-menu").size_full().p(5).gap(1).bg(t.popover).text_color(t.foreground).text_size(12.5)
       .when(Boolean(front) && of[front?.id] !== name, (el) => el.child(item("session-move", `Move “${front.name}” here`, () => this.move(name))))
       .child(item("session-new", "New space here", () => { setShared("sessions", { ...state(), active: name }); newSpace(name); }))
+      .child(item("session-pin", named(name)?.pinned ? "Unpin" : "Pin (always a tab)",
+        () => saveList(list().map((k) => (k.name === name ? { ...k, pinned: !k.pinned || undefined } : k)))))
       .child(item("session-edit", "Edit session…", () => openOverlay({ mod: "sessions", kind: "dialog", width: 420, props: { edit: name } })))
       .when(empty && list().length > 1, (el) => el.child(item("session-delete", "Delete session", () => saveList(list().filter((k) => k.name !== name)))));
   }
