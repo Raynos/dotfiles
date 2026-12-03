@@ -39,9 +39,6 @@ link_managed() {
   echo "link  ${dst#$HOME/} -> ${src#$HOME/}"
 }
 
-# The 30 fps cap (fps-cap.js) sits at one path on every Mac: config.json is
-# shared and agent-browser does not expand ~ or $HOME in initScripts.
-link_managed "$AB_DIR/fps-cap.js" "/Users/Shared/agent-browser/fps-cap.js" fps-cap.js
 link_managed "$AB_DIR/config.json" "$HOME/.agent-browser/config.json" config.json
 link_managed "$AB_REPO/agents/skills/agent-browser" "$HOME/.agents/skills/agent-browser" agents-skill
 link_managed "$AB_REPO/agents/skills/agent-browser" "$HOME/.claude/skills/agent-browser" claude-skill
