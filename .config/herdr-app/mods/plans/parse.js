@@ -522,11 +522,15 @@ export function groupPlans(dump, liveKeys = [], activeWindow = 15 * 60) {
   // where it stands; the panel sorts each group's plans into sagas. A saga's
   // main plan is left out: it is the saga's book-keeping (no rows, never
   // finished or archived), not a plan to complete.
-  const groups = { active: [], progress: [], draft: [], parked: [] };
+  // A day's asks (`…-asks-PLAN.md`) sit in their own group, whether built
+  // now, started or drafted; a parked one stays parked.
+  const groups = { active: [], progress: [], asks: [], draft: [], parked: [] };
   const inSagas = [...sagas.values()].flatMap((s) => s.plans);
-  for (const p of [...loose, ...inSagas]) if (p.kind !== "done") groups[p.kind].push(p);
+  const isAsks = (p) => /^Asks \d/.test(p.id) && p.kind !== "parked";
+  for (const p of [...loose, ...inSagas]) if (p.kind !== "done") groups[isAsks(p) ? "asks" : p.kind].push(p);
   groups.active.sort(byFlag);
   groups.progress.sort(byFlag);
+  groups.asks.sort((a, b) => RANK[a.kind] - RANK[b.kind] || b.id.localeCompare(a.id));
   groups.draft.sort(byDraft);
   groups.parked.sort(byParked);
   const shown = top.filter((s) => s.kind !== "done");

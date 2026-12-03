@@ -25,6 +25,7 @@ const REFRESH_MS = 15000;
 const GROUPS = [
   { id: "active", name: "Actively building", hint: "an agent is on it, or it was ticked in the last 15 min" },
   { id: "progress", name: "In progress", hint: "started, nobody on it right now" },
+  { id: "asks", name: "Asks", hint: "a day's asks, live ones first" },
   { id: "draft", name: "Draft / review", hint: "pending you" },
   { id: "parked", name: "Parked", hint: "parked" },
 ];
