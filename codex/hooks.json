@@ -21,6 +21,11 @@
             "command": "python3 \"$HOME/.claude/hooks/guard-rm.py\"",
             "type": "command",
             "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "bash \"$HOME/.claude/hooks/yield-to-ui.sh\"",
+            "timeout": 5
           }
         ],
         "matcher": "Bash"

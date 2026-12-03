@@ -1,6 +1,9 @@
 {
   "headed": false,
   "userAgent": "WildshardAgent/1 (agent-browser)",
-  "idleTimeout": "5m",
-  "args": "--mute-audio"
+  "idleTimeout": "2m",
+  "args": "--mute-audio",
+  "initScripts": [
+    "/Users/Shared/agent-browser/fps-cap.js"
+  ]
 }
