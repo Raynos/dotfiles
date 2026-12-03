@@ -14,6 +14,10 @@
 //   closed when its ID is struck through or a later cell starts with
 //   done/dropped/moved/... ("done `abc123`");
 // - `**Progress:** N of M` is used only when a plan has no rows table;
+// - when the repo ships the one plan parser (`.githooks/plans-cli.mjs`,
+//   repo-kit's, meta PLAN-FORMAT PFV8), its `--json` gives each plan's rows,
+//   N of M and open rows, so the panel and meta's STATE.md agree; the
+//   reader below is the fallback for a repo without it;
 // - review/ (or a `0review-` name) holds drafts, parked/ holds parked plans;
 // - "waiting on <owner>" or "blocked on <owner>" in the State or an open row
 //   means it waits on the person (owner: the repo's git user.name).
@@ -71,6 +75,11 @@ emit() {
   done
 }
 emit "$root" "" $mine
+# The repo's own plan parser, when it ships one (PLAN-FORMAT PFV8): one JSON record.
+if [ -f "$root/.githooks/plans-cli.mjs" ] && command -v node >/dev/null 2>&1; then
+  printf '\036J\t\n'
+  node "$root/.githooks/plans-cli.mjs" --json "$root" 2>/dev/null
+fi
 `.replace(/\\\$/g, "$");
 
 /**
@@ -80,7 +89,7 @@ emit "$root" "" $mine
  */
 export function parseDump(out) {
   const [head, ...recs] = out.split("\x1e");
-  const res = { root: "", owner: "", now: Math.floor(Date.now() / 1000), repos: [], files: [] };
+  const res = { root: "", owner: "", now: Math.floor(Date.now() / 1000), repos: [], files: [], parsed: null };
   for (const line of head.split("\n")) {
     if (line.startsWith("ROOT\t")) res.root = line.slice(5);
     else if (line.startsWith("OWNER\t")) res.owner = line.slice(6).trim();
@@ -101,6 +110,9 @@ export function parseDump(out) {
         if (/^C \d+$/.test(l)) at = Number(l.slice(2));
         else if (l.trim() && at && !repo.commits.has(l.trim().toLowerCase())) repo.commits.set(l.trim().toLowerCase(), at);
       }
+    } else if (line.startsWith("J\t")) {
+      // The repo's own parser: plans by path. A failed or partial run leaves the fallback reader in charge.
+      try { res.parsed = new Map(JSON.parse(body).map((plan) => [plan.path, plan])); } catch { res.parsed = null; }
     } else if (line.startsWith("F\t") && repo) {
       const path = line.slice(2);
       res.files.push({ repo: repo.repo, root: repo.root, path, text: body, ticked: repo.commits.get(path.toLowerCase()) ?? null });
@@ -327,8 +339,12 @@ function judge({ path, state, done, total, open, owner }) {
   return { word, kind, waiting, blocked, held };
 }
 
-/** One plan file → what the panel shows, or null when it isn't a plan any more. */
-export function parsePlan(path, text, owner = "") {
+/**
+ * One plan file → what the panel shows, or null when it isn't a plan any more.
+ * `parsed` is the repo parser's reading of it (plans-cli.mjs --json), when the
+ * repo has one: its rows, N of M and open rows win over the reader here.
+ */
+export function parsePlan(path, text, owner = "", parsed = null) {
   if (/^<!-- moved-stub/.test(text)) return null;
   const onYou = onYouRe(owner);
   const blockedRe = /\bblocked\b/i;
@@ -350,12 +366,22 @@ export function parsePlan(path, text, owner = "") {
     done = Number(progress[1]);
     total = Number(progress[2]);
   }
-  const open = all.filter((r) => !r.closed).map((r) => ({
+  let open = all.filter((r) => !r.closed).map((r) => ({
     id: r.id,
     title: r.title,
     waiting: onYou.test(unquote(r.line)),
     blocked: !onYou.test(unquote(r.line)) && blockedRe.test(unquote(r.line.split("|").slice(2).join("|"))),
   }));
+  if (parsed?.rows) {
+    // The format's open rows: not done, dropped or moved; a parked row stays open (PLAN-FORMAT D2, D3).
+    done = parsed.done;
+    total = parsed.total;
+    open = parsed.rows.filter((r) => !["done", "dropped", "moved"].includes(r.state)).map((r) => {
+      const line = lines[r.line - 1] ?? "";
+      const you = onYou.test(unquote(line));
+      return { id: r.id, title: r.title, waiting: you, blocked: !you && (r.state === "blocked" || r.state === "waiting" || blockedRe.test(unquote(line.split("|").slice(2).join("|")))) };
+    });
+  }
 
   const base = path.split("/").pop();
   return {
@@ -437,7 +463,7 @@ export function groupPlans(dump, liveKeys = [], activeWindow = 15 * 60) {
     if (!/plan\.md$/i.test(f.path)) continue;
     const spot = sagaSpot(f.path);
     if (spot === false) continue;
-    const p = parsePlan(f.path, f.text, dump.owner);
+    const p = parsePlan(f.path, f.text, dump.owner, f.repo ? null : dump.parsed?.get(f.path) ?? null);
     if (!p) continue;
     Object.assign(p, { key: `${f.repo}\t${f.path}`, repo: f.repo, root: f.root, ticked: f.ticked, person: personOf(f.path) });
     if (!spot) {

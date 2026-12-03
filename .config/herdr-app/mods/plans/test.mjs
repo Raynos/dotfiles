@@ -151,6 +151,15 @@ const line = (p, pad) => {
   }
 };
 
+// PLAN-FORMAT PFV8: with the repo's parser, every plan's N of M is the parser's, as STATE.md prints it.
+if (dump.parsed) {
+  const shown = Object.values(data.groups).flat();
+  const differ = shown.filter((p) => !p.repo && dump.parsed.has(p.path) && `${p.done} of ${p.total}` !== dump.parsed.get(p.path).progress);
+  console.log(`parser: ${dump.parsed.size} plans from .githooks/plans-cli.mjs; ${shown.length - differ.length} of ${shown.length} shown agree`);
+  for (const p of differ) console.log(`  DIFFERS ${p.path}: panel ${p.done} of ${p.total}, parser ${dump.parsed.get(p.path).progress}`);
+  if (differ.length) process.exitCode = 1;
+} else console.log("parser: none in this repo; the panel's own reader");
+
 for (const [name, list] of Object.entries(data.groups)) {
   console.log(`\n${name} (${list.length})`);
   const order = data.sagaOrder.filter((k) => list.some((p) => p.sagaKey === k));
