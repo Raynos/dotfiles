@@ -39,6 +39,15 @@ link_managed() {
   echo "link  ${dst#$HOME/} -> ${src#$HOME/}"
 }
 
+# Frame caps, one file per rate (fps-cap.js with FPS replaced), at a path that
+# is the same on every Mac: config.json is shared and agent-browser does not
+# expand ~ or $HOME in initScripts. Rendered, not linked: rerun after an edit.
+FPS_DIR=/Users/Shared/agent-browser
+mkdir -p "$FPS_DIR"
+for fps in 30 60; do
+  sed "s/const FPS = 30;/const FPS = $fps;/" "$AB_DIR/fps-cap.js" >"$FPS_DIR/fps-$fps.js"
+done
+echo "write ${FPS_DIR}/fps-{30,60}.js"
 link_managed "$AB_DIR/config.json" "$HOME/.agent-browser/config.json" config.json
 link_managed "$AB_REPO/agents/skills/agent-browser" "$HOME/.agents/skills/agent-browser" agents-skill
 link_managed "$AB_REPO/agents/skills/agent-browser" "$HOME/.claude/skills/agent-browser" claude-skill

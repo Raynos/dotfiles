@@ -20,6 +20,22 @@ drops it. The canonical skill in `agents/skills/agent-browser` is linked into
 `~/.agents/skills` (including Codex) and `~/.claude/skills`. Use a distinct
 named session for each task.
 
+Agent pages draw at most 30 fps by default (`fps-cap.js`, rendered by the
+installer into `/Users/Shared/agent-browser/fps-{30,60}.js`; config.json loads
+the 30). Pick the rate when the session opens; a running session keeps its
+rate, so `close` it first:
+
+```sh
+agent-browser --session t open URL                       # 30 fps, the default
+AGENT_BROWSER_INIT_SCRIPTS=/Users/Shared/agent-browser/fps-60.js \
+  agent-browser --session t open URL                     # 60 fps
+```
+
+There is no 120: headless Chrome draws at most 60 frames a second, whatever
+the flags (`--disable-frame-rate-limit`, `--disable-gpu-vsync`, Chrome for
+Testing and Playwright's headless shell; measured 2026-12-03). For a 120 fps
+check, measure the frame's cost instead: 8.3 ms or less fits 120.
+
 The skill was fetched from `vercel-labs/agent-browser`, tag `v0.37.1`, commit
 `72007a6788d863611b23bed0b59d0d659c638d8e`, path `skills/agent-browser`, using
 the Codex skill installer. Its discovery stub loads current instructions from

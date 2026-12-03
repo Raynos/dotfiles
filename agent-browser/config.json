@@ -2,5 +2,8 @@
   "headed": false,
   "userAgent": "WildshardAgent/1 (agent-browser)",
   "idleTimeout": "2m",
-  "args": "--mute-audio"
+  "args": "--mute-audio",
+  "initScripts": [
+    "/Users/Shared/agent-browser/fps-30.js"
+  ]
 }
