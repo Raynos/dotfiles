@@ -11,6 +11,12 @@ here by `.config/install.sh`. Edit the repo copy and commit it.
   open too. `herdr-app` only talks to a window on the machine it runs on;
   with none open it fails, so use `hc`. Over non-interactive SSH,
   `herdr-app` and `hc` are in `~/.local/bin`, not on PATH.
+- **Mini offline** (the window's machine is `mini-ts`): its spaces can't be
+  closed. `space.close --id mini-ts/sp…` fails with "cannot reach mini-ts"
+  (a Herdr bug, not reported yet, 2026-12-07). Only `hc machine rm mini-ts`
+  drops them, and it drops all of the mini's spaces. Wake the mini, then
+  close. Meanwhile `session-agents` puts its agents in a grey Offline
+  section, and `sessions` leaves them out of the tab dot.
 
 ## Ours vs shipped
 
