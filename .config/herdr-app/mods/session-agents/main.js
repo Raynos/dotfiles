@@ -6,7 +6,7 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, hc, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout } from "herdr";
+import { agents, hc, machines, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout } from "herdr";
 
 // The session in front (mods/sessions): whether a space is in it. Without the
 // sessions mod (another layout), every space is.
@@ -35,6 +35,12 @@ const isLong = (t) => t?.labels?.[LIFETIME] === "long";
 // row reads it instead of the agent's title unless someone named the tab, and
 // it works for agents on the mini, whose tabs set-label.sh can't rename.
 const GOAL = "goal";
+
+// LOCAL CHANGE (dotfiles): an agent on a machine we can't reach (`mini-ts/t1h`
+// while the mini sleeps) keeps its last status, often "blocked", and Herdr
+// can't close its space until the machine is back. It goes in a grey Offline
+// section at the bottom instead of Needs you, and never ranks as urgent.
+const machineOf = (address) => (address?.includes("/") ? address.split("/")[0] : null);
 
 // LOCAL CHANGE (dotfiles): the panel's text is this much bigger than Herdr's own
 // sizes (the sort menu keeps its own). Same knob in space-folders.
@@ -284,6 +290,8 @@ export default class Agents extends View {
     if (a.status === "working") return svg("mods/workspace-chrome/spinner.svg").size(12).mx(1).flex_none().text_color(t.working).spin(900);
     if (a.status === "blocked" && compact) return div().size(14).flex_none().rounded(4).bg(t.blocked + "26").text_size(fs(10.5)).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!");
     if (a.status === "blocked") return div().flex_none().px(6).h(18).rounded(5).bg(t.blocked + "26").text_size(fs(10.5)).font_semibold().text_color(t.blocked).flex().items_center().child("Needs you");
+    // Offline: a grey dot (the row already names its machine).
+    if (a.status === "offline") return div().size(7).mx(3).flex_none().rounded(4).bg(t.dim);
     // Idle: a ring; done: a dot.
     if (a.status === "idle") return div().size(7).mx(3).flex_none().rounded(4).border(1.5).border_color(t.idle ?? t.dim);
     return div().size(7).mx(3).flex_none().rounded(4).bg(a.status === "done" ? color : t.dim + "00");
@@ -295,6 +303,8 @@ export default class Agents extends View {
     const collapsed = narrow();
     const sort = sortOf();
     const everyone = this.scope === "all";
+    const down = new Set(machines().filter((m) => m.name && m.layout === "unavailable").map((m) => m.name));
+    const off = (a) => down.has(machineOf(a.address));
     const every = agents();
     let list = every.filter((a) => everyone || inSession(a.space));
     this.listed = new Map(list.map((a) => [a.address, a.status]));
@@ -315,12 +325,12 @@ export default class Agents extends View {
     const byPriority = sort.id === "priority";
     // A helper's done is its own row's news: it doesn't pull a working parent out of Working.
     const kidRank = (k) => { const s = kidStatus(k, this.listed); return RANK[s === "done" ? "idle" : s] ?? 0; };
-    const urgency = new Map(list.map((a) => [a.address, Math.max(this.rank(a), ...this.tree(all, a.address).map((s) => kidRank(s.t)))]));
+    const urgency = new Map(list.map((a) => [a.address, off(a) ? 0 : Math.max(this.rank(a), ...this.tree(all, a.address).map((s) => kidRank(s.t)))]));
     const rankOf = (a) => urgency.get(a.address);
     // Long-living agents get their own Bots section under Idle, unless one needs you.
     // Only in All: the Session view sorts them by state like any other agent.
     const bot = (a) => everyone && longs.has(a.address) && rankOf(a) !== RANK.blocked;
-    if (byPriority) list = [...list].sort((x, y) => bot(x) - bot(y) || rankOf(y) - rankOf(x) || this.since(y) - this.since(x) || y.seq - x.seq);
+    if (byPriority) list = [...list].sort((x, y) => off(x) - off(y) || bot(x) - bot(y) || rankOf(y) - rankOf(x) || this.since(y) - this.since(x) || y.seq - x.seq);
     const pinned = list.filter((a) => a.pinned);
     const rest = list.filter((a) => !a.pinned);
     list = [...pinned, ...rest];
@@ -400,7 +410,7 @@ export default class Agents extends View {
           .hover((s) => s.bg(t.hover))
           .on_click(() => run("pane.focus", { pane: a.pane }))
           .child(div().flex_1().min_w(0).whitespace_nowrap().text_right().text_color(a.focused ? t.foreground : t.muted).child(String(i + 1)))
-          .child(h_flex().w(14).flex_none().items_center().justify_center().child(this.status(t, a, true)));
+          .child(h_flex().w(14).flex_none().items_center().justify_center().child(this.status(t, off(a) ? { status: "offline" } : a, true)));
       }
       const when = this.since(a);
       const idle = a.status === "idle" && !a.focused;
@@ -474,7 +484,7 @@ export default class Agents extends View {
         .when(this.hovered !== a.address && long, el => el.child(div().flex_none().text_size(fs(12)).text_color(t.accent).child("\u221e")))
         .when(this.hovered === a.address, el => el.child(lifetime).child(pin))
         .when(this.hovered !== a.address && Boolean(when), el => el.child(div().flex_none().text_size(fs(11)).text_color(t.dim).child(duration(now - when))))
-        .child(this.status(t, a, byPriority && !isPinned));
+        .child(this.status(t, off(a) ? { status: "offline" } : a, byPriority && !isPinned));
     };
 
     // Groups in list order: spaces (grouped) or priority sections. Agents of a
@@ -482,6 +492,11 @@ export default class Agents extends View {
     const groups = pinned.length ? [{ id: "pinned", label: "Pinned", status: null, members: pinned }] : [];
     for (const a of rest) {
       const r = rankOf(a) || RANK.idle;
+      if (byPriority && off(a)) {
+        if (groups.at(-1)?.id === "sec-offline") groups.at(-1).members.push(a);
+        else groups.push({ id: "sec-offline", label: "Offline", status: null, color: t.dim, members: [a] });
+        continue;
+      }
       if (byPriority && bot(a)) {
         if (groups.at(-1)?.id === "sec-bots") groups.at(-1).members.push(a);
         else groups.push({ id: "sec-bots", label: "Bots", status: null, color: t.accent, members: [a] });
@@ -495,7 +510,7 @@ export default class Agents extends View {
     // A group's header; it folds the group. Folded, it says how many and the most urgent state.
     const header = (g) => {
       const open = !this.folded.has(g.id);
-      const top = g.members.reduce((m, a) => ((RANK[a.status] ?? 0) > (RANK[m] ?? 0) ? a.status : m), null);
+      const top = g.members.filter((a) => !off(a)).reduce((m, a) => ((RANK[a.status] ?? 0) > (RANK[m] ?? 0) ? a.status : m), null);
       return h_flex()
         .id(g.id)
         .px(8)

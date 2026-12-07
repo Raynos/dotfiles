@@ -180,7 +180,10 @@ export default class Sessions extends View {
     const dragging = this.pressed !== null && this.drag !== null;
     // What a tab shows; the dragged copy shows the same.
     const content = (el, k, on) => {
-      const status = sp.filter((x) => of[x.id] === k.name).map((x) => x.status)
+      // LOCAL CHANGE (dotfiles): a space on an offline machine can't be closed or
+      // answered, so its stale status doesn't light the tab.
+      const down = new Set(machines().filter((m) => m.name && m.layout === "unavailable").map((m) => m.name));
+      const status = sp.filter((x) => of[x.id] === k.name && !down.has(x.machine)).map((x) => x.status)
         .reduce((a, b) => ((RANK[b] ?? 0) > (RANK[a] ?? 0) ? b : a), null);
       const dot = status === "blocked" ? t.blocked : status === "done" ? t.done : null;
       return el.h(26).px(12).gap(7).items_center().rounded(7).text_size(12.5)
