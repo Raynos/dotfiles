@@ -79,3 +79,17 @@ pane does nothing. Mod panes in the tab stay behind.
 `claude_session=<id>` and `claude_cwd=<folder>` (cleared on /exit), and
 `herdr-resume` (`-n` to preview, or name terminals) types
 `cd <folder> && claude --resume <id>` into every one now sitting at a shell.
+
+## The main-folders layout
+
+`layouts/main-folders.json` is the shipped `main` layout (0.1.19) with our
+sessions bar on top, `space-folders` and `session-agents` in the sidebar, and
+`space-tabs`, Plans, GitHub and two-pane in the tab row. When Herdr ships a
+new `main`, rebuild from `~/.config/herdr-app/layouts/main.json` and keep
+those swaps. Check with `herdr-app status` (errors) and `herdr-app shot`.
+
+- `space-tabs` is a clone of the old 0.1.10 `tabs`, so tabs don't take the
+  program's color the way `sheet-tabs` does. Moving its drag-onto-space onto
+  `sheet-tabs` would bring that back.
+- The Space marks and Helpers options in Settings > Look only reach the
+  shipped `sheet-side` lists, not our `space-folders` and `session-agents`.
