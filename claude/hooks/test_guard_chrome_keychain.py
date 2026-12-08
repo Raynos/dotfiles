@@ -1,4 +1,4 @@
-import json, subprocess, pathlib, sys
+import json, os, subprocess, pathlib, sys
 H = str(pathlib.Path(__file__).with_name("guard-chrome-keychain.py"))
 BIN = '"/U/Library/Caches/ms-playwright/chromium-1254/Google Chrome for Testing"'
 CASES = [
@@ -33,9 +33,29 @@ CASES += [
     ('agent-browser --user-agent Chrome open https://staging.wildshard.io/?agent=proof', 0),
     ('agent-browser open https://staging.wildshard.io/', 0),
 ]
+# The iOS Simulator: refused only while the Mac's output is not muted (Jake, 2026-12-08). NO_SOUND_GUARD_MUTED
+# stands in for the osascript reading; the Chromium cases above never read it.
+SIM = ['xcrun simctl boot wildshard-iphone', 'xcrun simctl openurl booted https://example.com',
+       'simctl launch booted com.apple.mobilesafari', 'open -a Simulator', 'open -g -a Simulator',
+       'open "/Applications/Xcode.app/Contents/Developer/Applications/Simulator.app"', 'idb launch com.apple.mobilesafari']
+CASES = [(cmd, want, None) for cmd, want in CASES]
+CASES += [(cmd, 2, "0") for cmd in SIM] + [(cmd, 0, "1") for cmd in SIM]
+CASES += [
+    ('ALLOW_AGENT_SOUND=1 xcrun simctl openurl booted https://example.com', 0, "0"),
+    ('xcrun simctl io booted screenshot /tmp/x.png', 0, "0"),
+    ('xcrun simctl shutdown all', 0, "0"),
+    ('ls /Applications/Xcode.app/Contents/Developer/Applications/Simulator.app', 0, "0"),
+    ('git commit -m "the lane boots with xcrun simctl boot" -- a', 0, "0"),
+    ('python3 x.py # mentions Simulator.app in prose', 0, "0"),
+]
 bad = 0
-for cmd, want in CASES:
-    p = subprocess.run([sys.executable, H], input=json.dumps({"tool_input": {"command": cmd}}), text=True, capture_output=True)
+for cmd, want, muted in CASES:
+    env = dict(os.environ)
+    env.pop("NO_SOUND_GUARD_MUTED", None)
+    if muted is not None:
+        env["NO_SOUND_GUARD_MUTED"] = muted
+    p = subprocess.run([sys.executable, H], input=json.dumps({"tool_input": {"command": cmd}}), text=True,
+                       capture_output=True, env=env)
     ok = p.returncode == want
     bad += not ok
     print("ok  " if ok else "FAIL", p.returncode, cmd[:70])
