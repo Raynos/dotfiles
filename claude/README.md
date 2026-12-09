@@ -24,6 +24,7 @@ Runtime state in `~/.claude` is never touched.
 | `statusline.sh`            | Status-line goal + usage cache; the first widget of [ccstatusline](../ccstatusline/settings.json) |
 | `statusline-chain.sh`      | Runs ccstatusline inside repos whose own `statusLine` overrides ours (depscan); `CLAUDE_STATUSLINE_CHAIN` points at it |
 | `usage-log.sh`             | Hourly cron (`17 * * * *`, symlinked to `~/.claude/usage-log.sh`): appends OpenUsage limits per account + the active login email to `~/.claude/usage-log/<ISO week>.jsonl` |
+| `hooks/shrink-image-read.py` | `PreToolUse` hook on `Read`: images over 1000px on the long edge are read at half size (sips copy in `/private/tmp/claude-read-shrink/`), about 4x fewer image tokens. Opt out per file with `.full.` in the name, or `CLAUDE_FULL_RES_IMAGES=1`. Test: `python3 hooks/test_shrink_image_read.py` |
 | `skills/herdr/`            | `herdr` skill: points at `hc --skill`, `herdr-app --skill` |
 | `mods/inline-images/`      | Claude Code mod: draws images sent with `SendUserFile` as pictures under their `[image]` row (kitty graphics, e.g. Herdr). Not linked: loaded in place via `CLAUDE_CODE_PLUGIN_DIRS` in `settings.managed.json`. macOS only (`sips`); PNG thumbnails cached in `/private/tmp/claude-inline-images/` |
 
