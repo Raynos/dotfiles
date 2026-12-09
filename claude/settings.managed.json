@@ -74,16 +74,6 @@
             "timeout": 5
           }
         ]
-      },
-      {
-        "matcher": "Read",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 \"$HOME/.claude/hooks/shrink-image-read.py\"",
-            "timeout": 20
-          }
-        ]
       }
     ],
     "SessionStart": [
