@@ -42,7 +42,8 @@ it.
 
 ## Steps
 
-1. Read the plan fully. Then read the repo's `AGENTS.md` and `CLAUDE.md`, and any
+1. If the plan is already being built, rate only lanes that haven't started,
+   and don't suggest reshaping running ones. Read the plan fully. Then read the repo's `AGENTS.md` and `CLAUDE.md`, and any
    lane or model rules they link to (in Wildshard meta, `docs/flow/LANES.md`).
    Those rules win over this rubric; flag any conflict. Open other files only
    when a row's kind of work is unclear from the plan; don't survey the code.
@@ -86,6 +87,8 @@ it writing code, or running and checking things? How much context must it hold?
   decides go or stop.
 - Audits against a written checklist; research and lookups that need synthesis;
   re-shooting media with a script that exists.
+- Verify walks and play-throughs only where a script or tape decides pass or
+  fail. Where passing means judging what is on screen, the walk is Opus high.
 - On a real red, or a choice the plan didn't settle, it stops and hands back to
   the session that started it. It never writes the code fix.
 
@@ -100,6 +103,11 @@ stay on Codex: it draws on a separate budget, so it is cheaper than any Claude
 tier. Never move Codex work to Claude to save tokens. Give each Codex lane a
 Claude fallback (Opus high for reviews) to use only when Codex's weekly limit
 is hit.
+
+**Short lanes.** One release per ship lane, started fresh, never a chain of
+cuts in one long lane. A fresh lane starts with a small context and doesn't need
+compacting, so its turns are cheaper. Prefer one lane per milestone over one
+lane for a whole plan.
 
 When two tiers both seem to fit, pick the higher one. A wrong downgrade costs a
 redo; a wrong upgrade costs only the gap in price.
