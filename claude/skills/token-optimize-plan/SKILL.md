@@ -95,6 +95,12 @@ it writing code, or running and checking things? How much context must it hold?
   from a source that exists, running a known command and reporting what it
   printed.
 
+**Codex** lanes (reviews, image work, anything the plan or repo gives Codex)
+stay on Codex: it draws on a separate budget, so it is cheaper than any Claude
+tier. Never move Codex work to Claude to save tokens. Give each Codex lane a
+Claude fallback (Opus high for reviews) to use only when Codex's weekly limit
+is hit.
+
 When two tiers both seem to fit, pick the higher one. A wrong downgrade costs a
 redo; a wrong upgrade costs only the gap in price.
 
@@ -112,7 +118,7 @@ Markdown, with every table at most 80 columns wide. Sections:
 1. **Verdict.** Two or three sentences: how much of the plan can run below Opus
    high, and the single biggest change to make.
 2. **Units.** Table: unit ID, tier (`Opus high`, `Opus med`, `Sonnet high`,
-   `Sonnet med`, `Fable` where the plan already uses it), reason of a few
+   `Sonnet med`, `Fable` or `Codex` where the plan uses them), reason of a few
    words. Long reasons go below the table, not in it.
 3. **Lanes.** For each lane the plan names or should have: the units it owns,
    its tier, and the Agent call to spawn it, e.g.
