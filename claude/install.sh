@@ -35,6 +35,7 @@ ITEMS=(
   skills/handoff
   skills/herdr
   skills/find-skills
+  skills/token-optimize-plan
 )
 
 link_one() {
