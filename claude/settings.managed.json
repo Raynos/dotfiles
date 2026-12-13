@@ -130,7 +130,7 @@
   },
   "statusLine": {
     "type": "command",
-    "command": "ccstatusline"
+    "command": "/Users/raynos/Library/pnpm/ccstatusline"
   },
   "extraKnownMarketplaces": {},
   "skillOverrides": {

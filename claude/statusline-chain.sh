@@ -11,4 +11,4 @@
 # settings.managed.json sets CLAUDE_STATUSLINE_CHAIN to this file. The shim
 # needs a real file path (it tests -f), which is why this wrapper exists rather
 # than pointing the variable at the `ccstatusline` command name.
-exec ccstatusline
+exec /Users/raynos/Library/pnpm/ccstatusline

@@ -65,6 +65,15 @@ default_mode = "deny"
 "core.filesystem:rm-recursive-force-root-home" = "log"
 "core.filesystem:rm-recursive-root-home" = "log"
 
+# Branch deletion is allowed (2026-12-13). Deleting merged branches is routine
+# cleanup -- agents leave dozens of worktree-agent-* branches behind -- and a
+# deny here just left them piling up until the human ran each delete by hand.
+# One rule covers -d, --delete and -D, so -D on an unmerged branch is allowed
+# too; its commits stay reachable through the reflog until gc. Branch names
+# built by shell expansion (core.git:branch-dynamic-token) stay denied: list
+# the names literally.
+"core.git:branch-force-delete" = "log"
+
 [interactive]
 # The escape hatch is `dcg allow-once <code>`, run deliberately by the human
 # in their own shell -- never a prompt dcg raises mid-turn. Interactive mode
