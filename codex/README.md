@@ -56,9 +56,11 @@ safe to interrupt them. The shared-daemon environment issue and workaround
 are tracked in [Codex #24638](https://github.com/openai/codex/issues/24638)
 and [Herdr #4649](https://github.com/herdrdev/herdr/issues/4649).
 
-Codex has no documented equivalent of Claude Code's terminal status line or
-`Notification` lifecycle hook; status labels remain
-Claude-specific. Herdr needs no hook: Codex reports its own state to
+The footer status line is `[tui] status_line` in `config.managed.toml`:
+Codex's built-in items (thread title, model + effort, context used, cost,
+git branch), chosen to match Claude's ccstatusline bar. Run `/statusline`
+in Codex to preview the item ids. Codex has no `Notification` lifecycle
+hook, and `set-label.sh` labels remain Claude-specific. Herdr needs no hook: Codex reports its own state to
 herdr-core (`hc get <t>` shows `status.app=codex`).
 
 Run `node ../agent-common/sync-agent-tooling.mjs check` to detect a missing

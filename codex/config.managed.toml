@@ -19,6 +19,18 @@ ignore_default_excludes = true
 
 [tui]
 pet = "dewey"
+# Footer status line, mirroring Claude's ccstatusline bar
+# (claude/settings.managed.json): what the session is doing, then
+# model + effort | context used | cost | branch. Items are Codex's
+# built-in ids (/statusline lists them); no script runs.
+status_line = [
+  "thread-title",
+  "model-with-reasoning",
+  "context-used",
+  "estimated-thread-cost",
+  "git-branch",
+]
+status_line_use_colors = true
 
 [features]
 hooks = true
