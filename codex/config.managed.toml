@@ -19,10 +19,12 @@ ignore_default_excludes = true
 
 [tui]
 pet = "dewey"
-# Footer status line, mirroring Claude's ccstatusline bar
-# (claude/settings.managed.json): what the session is doing, then
-# model + effort | context used | cost | branch. Items are Codex's
-# built-in ids (/statusline lists them); no script runs.
+# Footer status line: the MCP provider below (statusline/statusline.py),
+# Claude's ccstatusline bar in Codex: thread name, then model + effort |
+# context used | cost | branch, in ccstatusline's colors. Cost is a
+# ccusage estimate, since Codex reports cost only to Enterprise plans.
+status_line_provider = { server = "dotfiles-statusline", tool = "statusline" }
+# Built-in fallback, used when /statusline picks "Default status line".
 status_line = [
   "thread-title",
   "model-with-reasoning",
@@ -45,6 +47,11 @@ hide_rate_limit_model_nudge = true
 # ~/.codex/sessions rollouts; save-all with no max_bytes keeps
 # history.jsonl untruncated too.
 persistence = "save-all"
+
+[mcp_servers.dotfiles-statusline]
+# Footer provider for [tui] status_line_provider; install.sh links it.
+command = "sh"
+args = ["-c", "exec python3 -u \"$HOME/.codex/statusline/statusline.py\""]
 
 [mcp_servers.openaiDeveloperDocs]
 default_tools_approval_mode = "approve"

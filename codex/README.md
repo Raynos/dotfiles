@@ -56,11 +56,16 @@ safe to interrupt them. The shared-daemon environment issue and workaround
 are tracked in [Codex #24638](https://github.com/openai/codex/issues/24638)
 and [Herdr #4649](https://github.com/herdrdev/herdr/issues/4649).
 
-The footer status line is `[tui] status_line` in `config.managed.toml`:
-Codex's built-in items (thread title, model + effort, context used, cost,
-git branch), chosen to match Claude's ccstatusline bar. Run `/statusline`
-in Codex to preview the item ids. Codex has no `Notification` lifecycle
-hook, and `set-label.sh` labels remain Claude-specific. Herdr needs no hook: Codex reports its own state to
+The footer status line is an MCP provider, `statusline/statusline.py`,
+selected by `[tui] status_line_provider` in `config.managed.toml`. It draws
+Claude's ccstatusline bar in Codex: thread name, then model + effort |
+context used | cost | branch, in the same colors. Codex reports a dollar
+cost only to Enterprise workspaces, so the provider estimates it with
+`ccusage codex session --id <thread>` (API list prices) in the background.
+`[tui] status_line` is the built-in fallback; `/statusline` switches
+between them. Codex has no `Notification` lifecycle hook, and
+`set-label.sh` labels remain Claude-specific. Herdr needs no hook: Codex
+reports its own state to
 herdr-core (`hc get <t>` shows `status.app=codex`).
 
 Run `node ../agent-common/sync-agent-tooling.mjs check` to detect a missing
