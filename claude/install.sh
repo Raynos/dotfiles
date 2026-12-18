@@ -36,6 +36,8 @@ ITEMS=(
   skills/herdr
   skills/find-skills
   skills/token-optimize-plan
+  skills/grilling
+  skills/grill-me
 )
 
 link_one() {

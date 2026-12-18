@@ -28,6 +28,8 @@ ITEMS=(
   skills/herdr
   skills/handoff
   skills/agent-browser
+  skills/grilling
+  skills/grill-me
 )
 
 link_one() {
