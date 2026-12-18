@@ -38,6 +38,8 @@ ITEMS=(
   skills/token-optimize-plan
   skills/grilling
   skills/grill-me
+  skills/grill-with-docs
+  skills/domain-modeling
 )
 
 link_one() {

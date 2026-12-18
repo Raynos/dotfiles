@@ -30,6 +30,8 @@ ITEMS=(
   skills/agent-browser
   skills/grilling
   skills/grill-me
+  skills/grill-with-docs
+  skills/domain-modeling
 )
 
 link_one() {
