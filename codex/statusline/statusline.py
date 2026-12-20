@@ -15,6 +15,7 @@ it and show the last known value.
 
 import json
 import os
+import select
 import shutil
 import subprocess
 import sys
@@ -172,6 +173,81 @@ def render(state):
     return bar
 
 
+def _log(event):
+    # The Codex log can rotate before a broken footer is noticed. Never
+    # include requests, thread titles, paths or exception messages.
+    try:
+        directory = os.path.join(os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex"), "log")
+        os.makedirs(directory, exist_ok=True)
+        with open(os.path.join(directory, "dotfiles-statusline.log"), "a") as log:
+            print(time.strftime("%Y-%m-%d %H:%M:%S"), os.getpid(), event, file=log)
+    except OSError:
+        pass
+
+
+def _render_loop():
+    for line in sys.stdin.buffer:
+        try:
+            result = json.dumps(render(json.loads(line)))
+        except Exception as exc:
+            _log(f"render failed: {type(exc).__name__}")
+            result = "null"
+        print(result, flush=True)
+
+
+class Renderer:
+    """Keep Codex's MCP connection open if the renderer exits."""
+
+    worker = None
+    retry_at = 0.0
+
+    def close(self):
+        if self.worker is not None:
+            worker, self.worker = self.worker, None
+            try:
+                with worker:
+                    if worker.poll() is None:
+                        worker.kill()
+            except BrokenPipeError:
+                pass  # closing stdin after a failed write
+
+    def read(self, state):
+        if time.monotonic() >= self.retry_at:
+            for _ in range(2):
+                try:
+                    if self.worker is None:
+                        self.worker = subprocess.Popen(
+                            [sys.executable, "-u", os.path.abspath(__file__), "--render"],
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                        )
+                        _log(f"renderer started pid={self.worker.pid}")
+                    self.worker.stdin.write(json.dumps(state).encode() + b"\n")
+                    self.worker.stdin.flush()
+                    if not select.select([self.worker.stdout], [], [], 3)[0]:
+                        raise TimeoutError
+                    line = self.worker.stdout.readline()
+                    if not line.endswith(b"\n"):
+                        raise EOFError
+                    result = json.loads(line)
+                    if result is not None:
+                        return result
+                    break
+                except (OSError, EOFError, ValueError) as exc:
+                    code = self.worker.poll() if self.worker else None
+                    _log(f"renderer unavailable: {type(exc).__name__} exit={code}")
+                    self.close()
+            self.retry_at = time.monotonic() + 5
+
+        # Keep showing a useful footer while the renderer recovers.
+        thread = state.get("thread") if isinstance(state, dict) else None
+        model = thread.get("model") if isinstance(thread, dict) else None
+        name = model.get("display_name") if isinstance(model, dict) else None
+        return _text(MODEL, name if isinstance(name, str) and name else "Codex")
+
+
+_renderer = Renderer()
+
+
 def respond(method, params):
     if method == "initialize":
         return {
@@ -200,7 +276,7 @@ def respond(method, params):
                 {
                     "uri": URI,
                     "mimeType": "application/json",
-                    "text": json.dumps(render(state), ensure_ascii=False),
+                    "text": json.dumps(_renderer.read(state), ensure_ascii=False),
                 }
             ]
         }
@@ -229,4 +305,12 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] == ["--render"]:
+        _render_loop()
+    else:
+        _log("provider started")
+        try:
+            main()
+            _log("Codex closed stdin")
+        finally:
+            _renderer.close()
