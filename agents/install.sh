@@ -27,6 +27,8 @@ ITEMS=(
   skills/find-skills
   skills/herdr
   skills/handoff
+  skills/prepare-to-exit
+  skills/token-optimize-plan
   skills/agent-browser
   skills/grilling
   skills/grill-me
