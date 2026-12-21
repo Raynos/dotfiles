@@ -28,7 +28,8 @@ LINK="$HOME/.config/taste"
 CURSOR_RULE="$HOME/.cursor/rules/taste.mdc"
 CURSOR_HOOKS="$HOME/.cursor/hooks.json"
 GIT_HOOKS="$LINK/git/hooks"
-HUSKY_INIT="$HOME/.config/husky/init.sh"
+# Where husky's runner looks for it.
+HUSKY_INIT="${XDG_CONFIG_HOME:-$HOME/.config}/husky/init.sh"
 
 if [ -L "$LINK" ] && [ "$(readlink "$LINK")" = "$REPO_DIR" ]; then
   echo "ok    ${LINK#"$HOME"/}"
@@ -87,12 +88,15 @@ fi
 # The global hooks path replaces .git/hooks in every repository that has no
 # hooks path of its own, so it is set only once the dispatcher is in place.
 current="$(git config --global --get core.hooksPath || true)"
+# A hooks path set for the whole machine would stop running: the dispatcher
+# only goes on to the repository's own hooks.
+system="$(git config --system --get core.hooksPath 2>/dev/null || true)"
 if [ ! -x "$GIT_HOOKS/pre-commit" ]; then
   echo "skip  git core.hooksPath (no dispatcher at ${GIT_HOOKS#"$HOME"/})"
 elif [ "$current" = "$GIT_HOOKS" ]; then
   echo "ok    git core.hooksPath"
-elif [ -n "$current" ]; then
-  echo "skip  git core.hooksPath is already $current; it is not replaced"
+elif [ -n "$current" ] || [ -n "$system" ]; then
+  echo "skip  git core.hooksPath is already ${current:-$system}; it is not replaced"
 else
   git config --global core.hooksPath "$GIT_HOOKS"
   echo "set   git core.hooksPath -> ${GIT_HOOKS#"$HOME"/}"
