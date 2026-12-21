@@ -192,13 +192,14 @@ def log(status, path, note):
         pass
 
 
-def allowed(path):
+def allowed(path, minutes=ALLOW_MINUTES):
+    """True when an allowance for the path was recorded in the last `minutes` (None: at any time)."""
     try:
         with open(LOG) as f:
             rows = [line.rstrip("\n").split("\t") for line in f]
     except OSError:
         return False
-    cutoff = time.time() - ALLOW_MINUTES * 60
+    cutoff = 0 if minutes is None else time.time() - minutes * 60
     for row in rows:
         if len(row) >= 3 and row[1] == "allowed" and row[2] == path:
             try:
