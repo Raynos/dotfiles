@@ -8,9 +8,9 @@ CODEX_DIR="$HOME/.codex"
 BACKUP_DIR="$CODEX_DIR/.dotfiles-backup-$(date +%Y%m%d%H%M%S)"
 # rules/safety.rules is generated together with Claude's permissions.deny from
 # ../agent-common/safety.json (repo-kit scripts/agent-policy.mjs); Codex reads
-# every ~/.codex/rules/*.rules. There is no global ~/.codex/AGENTS.md on purpose
-# (see ../claude/install.sh).
-ITEMS=(hooks.json rules/safety.rules statusline/statusline.py)
+# every ~/.codex/rules/*.rules. AGENTS.md is a symlink to ../taste/AGENTS.md,
+# the short global rules file Claude Code also reads (see ../taste/README.md).
+ITEMS=(AGENTS.md hooks.json rules/safety.rules statusline/statusline.py)
 
 link_one() {
   local item="$1"
