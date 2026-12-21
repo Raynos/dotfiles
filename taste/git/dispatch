@@ -6,11 +6,19 @@
 #
 # A repository that sets its own core.hooksPath (husky does) never reaches
 # this file; front-run.sh covers husky through ~/.config/husky/init.sh.
-n=$(basename "$0")
+#
+# This runs on every hook of every commit, so the usual path starts no other
+# process: git is asked for the hooks directory only in a linked worktree or a
+# bare repository, where .git is not a directory.
+n=${0##*/}
 [ -f "$HOME/.config/taste/git/front-run.sh" ] && . "$HOME/.config/taste/git/front-run.sh"
 
-dir=$(git rev-parse --git-common-dir 2>/dev/null) || exit 0
-hook="$dir/hooks/$n"
+if [ -d .git ]; then
+	hook=.git/hooks/$n
+else
+	dir=$(git rev-parse --git-common-dir 2>/dev/null) || exit 0
+	hook=$dir/hooks/$n
+fi
 [ -x "$hook" ] || exit 0
 [ "$hook" -ef "$0" ] && exit 0
 exec "$hook" "$@"
