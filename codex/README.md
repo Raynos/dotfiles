@@ -7,7 +7,8 @@ defaults, and install/check the shared tool capability inventory.
 ## What is managed
 
 - `hooks.json` — the PreToolUse guards shared with Claude Code: `dcg`, `guard-chrome-keychain.py` and
-  `guard-rm.py` (the scripts live in `../claude/hooks/`). The session
+  `guard-rm.py` (the scripts live in `../claude/hooks/`), and the two
+  code-standard guards in `../taste/hooks/`. The session
   label reminder and `auto-deny.sh` stay Claude-only;
   the reasons are in `../agents/parity.json`.
 - `rules/safety.rules` — Codex execpolicy refusals, generated with Claude's

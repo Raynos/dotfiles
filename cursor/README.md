@@ -28,7 +28,8 @@ here, so edits made in Cursor's settings UI flow straight into git.
 
 - `~/.cursor/mcp.json` — carries per-server auth headers.
 - `~/.cursor/hooks/`, `~/.cursor/rules/`, `~/.cursor/skills/` — partly
-  symlinked from a private work repo.
+  symlinked from a private work repo. `../taste/install.sh` writes
+  `rules/taste.mdc` and merges its two hooks into `~/.cursor/hooks.json`.
 - Cursor runtime state: `globalStorage/`, `workspaceStorage/`, `History/`,
   caches, login/session data.
 - Machine-specific settings — e.g. `typescript.tsserver.nodePath` (hardcodes
