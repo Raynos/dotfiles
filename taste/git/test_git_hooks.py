@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""Tests for the git layer: run `python3 taste/git/test_git_hooks.py`.
+
+Real git, a throwaway HOME and a throwaway global config whose core.hooksPath points at ./hooks. Checks that my
+check runs first, that the repository's own hook still runs after it with its arguments, stdin and exit code, and
+that a husky repository is covered through ~/.config/husky/init.sh. The repositories sit beside this file, because
+the guard treats the system temp directory as scratch.
+"""
+import os, subprocess, sys, tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TASTE = os.path.dirname(HERE)
+HELPER = "export function keyOfRow(row: { id: string }): string {\n  return row.id\n}\n"
+MODULE = "export function a() {\n  return 1\n}\n\nexport function b() {\n  return 2\n}\n"
+# What husky 9 installs as <hooks dir>/_/h: it sources the user's init file, then runs the repository's hook.
+HUSKY_RUNNER = """#!/usr/bin/env sh
+n=$(basename "$0")
+s=$(dirname "$(dirname "$0")")/$n
+[ ! -f "$s" ] && exit 0
+i="${XDG_CONFIG_HOME:-$HOME/.config}/husky/init.sh"
+[ -f "$i" ] && . "$i"
+sh -e "$s" "$@"
+"""
+
+
+def main():
+    bad = 0
+    with tempfile.TemporaryDirectory(dir=HERE, prefix=".tmp-test-") as tmp:
+        tmp = os.path.realpath(tmp)
+        home = os.path.join(tmp, "home")
+        os.makedirs(os.path.join(home, ".config", "husky"))
+        os.symlink(TASTE, os.path.join(home, ".config", "taste"))
+        os.symlink(os.path.join(HERE, "front-run.sh"), os.path.join(home, ".config", "husky", "init.sh"))
+        config = os.path.join(tmp, "gitconfig")
+        with open(config, "w") as f:
+            f.write("[user]\n\tname = t\n\temail = t@example.com\n[init]\n\tdefaultBranch = main\n"
+                    f"[core]\n\thooksPath = {home}/.config/taste/git/hooks\n")
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "XDG_", "HUSKY"))}
+        env.update(HOME=home, GIT_CONFIG_GLOBAL=config, GIT_CONFIG_SYSTEM=os.devnull,
+                   ONE_FUNCTION_FILE_LOG=os.path.join(tmp, "log"))
+
+        def git(repo, *args, home_dir=home):
+            return subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True,
+                                  env=dict(env, HOME=home_dir))
+
+        def write(path, content, executable=False):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w") as f:
+                f.write(content)
+            if executable:
+                os.chmod(path, 0o755)
+
+        def read(path):
+            try:
+                with open(path) as f:
+                    return f.read()
+            except OSError:
+                return ""
+
+        def commit(repo, rel, content, **kwargs):
+            write(os.path.join(repo, rel), content)
+            git(repo, "add", rel, **kwargs)
+            return git(repo, "commit", "-q", "-m", "add " + rel, **kwargs)
+
+        def check(name, ok, detail=""):
+            nonlocal bad
+            bad += not ok
+            print("ok  " if ok else "FAIL", name, "" if ok else detail)
+
+        # A repository with no hooks of its own.
+        plain = os.path.join(tmp, "plain")
+        os.makedirs(plain)
+        git(plain, "init", "-q")
+        done = commit(plain, "src/module.ts", MODULE)
+        check("plain: a module commits", done.returncode == 0, done.stderr)
+        done = commit(plain, "src/key-of-row.ts", HELPER)
+        check("plain: a helper file is refused", done.returncode != 0 and "BLOCKED" in done.stderr, done.stderr)
+        git(plain, "reset", "-q")
+
+        # Its own hooks still run, after mine, with their arguments, stdin and exit code.
+        marks = os.path.join(tmp, "marks")
+        os.makedirs(marks)
+        hooks = os.path.join(plain, ".git", "hooks")
+        write(os.path.join(hooks, "pre-commit"), f"#!/bin/sh\necho ran >> {marks}/pre-commit\n", True)
+        write(os.path.join(hooks, "commit-msg"), f"#!/bin/sh\ncat \"$1\" > {marks}/commit-msg\n", True)
+        write(os.path.join(hooks, "pre-push"), f"#!/bin/sh\necho \"$1\" > {marks}/pre-push\ncat >> {marks}/pre-push\n", True)
+        done = commit(plain, "src/other.ts", MODULE)
+        check("plain: its pre-commit hook runs", done.returncode == 0 and read(f"{marks}/pre-commit") == "ran\n")
+        check("plain: its commit-msg hook gets the message file", read(f"{marks}/commit-msg") == "add src/other.ts\n")
+        done = commit(plain, "src/key-of-row.ts", HELPER)
+        check("plain: mine runs first, so its hook does not run on a refusal",
+              done.returncode != 0 and read(f"{marks}/pre-commit") == "ran\n", done.stderr)
+        git(plain, "reset", "-q")
+        remote = os.path.join(tmp, "remote.git")
+        git(tmp, "init", "-q", "--bare", remote)
+        git(plain, "remote", "add", "origin", remote)
+        done = git(plain, "push", "-q", "origin", "main")
+        pushed = read(f"{marks}/pre-push")
+        check("plain: its pre-push hook gets the remote and the refs on stdin",
+              done.returncode == 0 and pushed.startswith("origin\n") and "refs/heads/main" in pushed, done.stderr + pushed)
+        write(os.path.join(hooks, "pre-commit"), "#!/bin/sh\nexit 7\n", True)
+        done = commit(plain, "src/third.ts", MODULE)
+        check("plain: its hook's failure stops the commit", done.returncode != 0, done.stderr)
+        os.remove(os.path.join(hooks, "pre-commit"))
+
+        # A linked worktree uses the hooks of the main repository.
+        tree = os.path.join(tmp, "tree")
+        git(plain, "worktree", "add", "-q", "-b", "side", tree)
+        done = commit(tree, "src/key-of-row.ts", HELPER)
+        check("worktree: a helper file is refused", done.returncode != 0 and "BLOCKED" in done.stderr, done.stderr)
+        git(tree, "reset", "-q")
+        done = commit(tree, "src/fourth.ts", MODULE)
+        check("worktree: its commit-msg hook runs", done.returncode == 0 and read(f"{marks}/commit-msg") == "add src/fourth.ts\n")
+
+        # A husky repository sets its own core.hooksPath, so git never reaches ./dispatch. Husky's runner sources
+        # ~/.config/husky/init.sh, which is front-run.sh.
+        husky = os.path.join(tmp, "husky")
+        os.makedirs(husky)
+        git(husky, "init", "-q")
+        write(os.path.join(husky, ".husky", "_", "h"), HUSKY_RUNNER)
+        write(os.path.join(husky, ".husky", "_", "pre-commit"), "#!/usr/bin/env sh\n. \"$(dirname \"$0\")/h\"\n", True)
+        write(os.path.join(husky, ".husky", "pre-commit"), f"echo ran >> {marks}/husky\n")
+        git(husky, "config", "core.hooksPath", ".husky/_")
+        done = commit(husky, "src/module.ts", MODULE)
+        check("husky: a module commits and the repository's hook runs",
+              done.returncode == 0 and read(f"{marks}/husky") == "ran\n", done.stderr)
+        done = commit(husky, "src/key-of-row.ts", HELPER)
+        check("husky: a helper file is refused before the repository's hook",
+              done.returncode != 0 and "BLOCKED" in done.stderr and read(f"{marks}/husky") == "ran\n", done.stderr)
+
+        # Fails open: with the taste folder gone, commits go through and the repository's hooks still run.
+        bare_home = os.path.join(tmp, "bare-home")
+        os.makedirs(bare_home)
+        with open(config, "w") as f:
+            f.write("[user]\n\tname = t\n\temail = t@example.com\n"
+                    f"[core]\n\thooksPath = {HERE}/hooks\n")
+        git(plain, "reset", "-q")
+        done = commit(plain, "src/key-of-row.ts", HELPER, home_dir=bare_home)
+        check("no taste folder: the commit goes through and its hook runs",
+              done.returncode == 0 and read(f"{marks}/commit-msg") == "add src/key-of-row.ts\n", done.stderr)
+    sys.exit(1 if bad else 0)
+
+
+if __name__ == "__main__":
+    main()
