@@ -1,7 +1,8 @@
 // Runs the plans mod's reader against a real repo, without Herdr:
 //   node ~/projects/dotfiles/.config/herdr-app/mods/plans/test.mjs <repo>
 //   node .../test.mjs --on mini '~/projects/games/project-wildshard-meta'
-// Several folders (a tab's panes) read the first whose repo has plans.
+// Several folders: the first's repo is read; when it has no plans, the
+// others that have some are listed, as the panel's empty state offers them.
 // Prints each status group as the panel shows it: its plans by saga, then
 // the plans in no saga (a saga's main plan is book-keeping, not listed). V=1 adds each plan's
 // title, State and open rows. It runs the row-shape cases below first and
@@ -137,6 +138,10 @@ const data = groupPlans(dump);
 const repos = [...new Set(dump.repos.filter((r) => r.repo).map((r) => `${r.repo} (${r.root})`))];
 console.log(`${dump.root} · owner ${dump.owner || "?"} · ${dump.files.length} files · ${(out.length / 1024).toFixed(0)} KiB · ${Date.now() - t0} ms`);
 if (repos.length) console.log(`also read: ${repos.join(", ")}`);
+if (!dump.files.length) {
+  console.log(`no plans in ${dump.root}`);
+  for (const a of dump.alts) console.log(`  elsewhere: ${a.root} (${a.count} plans)`);
+}
 if (data.people.length > 1) console.log(`plans roots: ${data.people.map((p) => p || "shared").join(", ")}`);
 
 const line = (p, pad) => {

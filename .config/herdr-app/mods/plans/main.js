@@ -50,18 +50,29 @@ function ago(s, now) {
 const clock = (s) => new Date(s * 1000).toTimeString().slice(0, 5);
 const pctOf = (p) => (p.total ? Math.round((p.done / p.total) * 100) : 0);
 
-// Where to look, on the focused space's machine: every pane's folder in the
-// current tab, the focused pane's first, then the space's folder. The dump
-// reads the first of them whose repo has plans, so a tab with a dotfiles
-// pane beside a shard-showcase one shows shard-showcase's plans.
+// Where to look, on the focused space's machine. The focused pane's folder
+// is the only one read (else the tab's first pane's, else the space's). The
+// rest, in order (this tab's panes, this space's folder, then every other
+// space on the machine, its folder and its panes'), are only offered: when
+// the focused repo has no plans, the empty state lists the ones that have
+// some. It never shows another repo's plans as if they were this one's.
 function here() {
   const f = focused();
-  const space = spaces().find((s) => s.id === f?.space) ?? spaces().find((s) => s.active);
+  const all = spaces();
+  const space = all.find((s) => s.id === f?.space) ?? all.find((s) => s.active);
+  const machine = space?.machine ?? null;
   const tab = f?.tab ?? space?.tabs.find((t) => t.active)?.id;
-  const inTab = panes().filter((p) => p.tab === tab && p.cwd);
-  const dirs = [props()?.dir, f?.cwd, ...inTab.filter((p) => p.focused).map((p) => p.cwd), ...inTab.map((p) => p.cwd), space?.folder];
-  const cwds = [...new Set(dirs.filter(Boolean))];
-  return { cwd: cwds[0] ?? null, cwds, machine: space?.machine ?? null, space: space?.id ?? null };
+  const ps = panes();
+  const inTab = ps.filter((p) => p.tab === tab && p.cwd);
+  const focus = [props()?.dir, f?.cwd, ...inTab.filter((p) => p.focused).map((p) => p.cwd), ...inTab.map((p) => p.cwd), space?.folder];
+  const others = [];
+  for (const s of [space, ...all.filter((s) => s !== space && (s.machine ?? null) === machine)]) {
+    if (!s) continue;
+    const tabs = new Set(s.tabs.map((t) => t.id));
+    others.push(s.folder, ...ps.filter((p) => tabs.has(p.tab)).map((p) => p.cwd));
+  }
+  const cwds = [...new Set([...focus, ...others].filter(Boolean))];
+  return { cwd: cwds[0] ?? null, cwds, machine, space: space?.id ?? null };
 }
 
 // The working agents, as names to match plans by: their space, tab, pane and
@@ -101,17 +112,22 @@ export default class Plans extends View {
   load(cx) {
     if (this.loading || !this.where.cwd) return;
     this.loading = true;
+    const where = this.where;
     cx.spawn(async (cx) => {
       try {
-        const r = await exec("sh", ["-c", DUMP, "sh", ...this.where.cwds], { on: this.where.machine, timeout: 20000 });
+        const r = await exec("sh", ["-c", DUMP, "sh", ...where.cwds], { on: where.machine, timeout: 20000 });
         if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").pop() || `exit ${r.code}`);
-        this.dump = parseDump(r.stdout);
-        this.data = groupPlans(this.dump, liveKeys(this.dump.repos.map((r) => r.root).filter(Boolean)));
-        this.error = "";
+        // Another folder was picked while this one read: drop it, read that one.
+        if (where === this.where) {
+          this.dump = parseDump(r.stdout);
+          this.data = groupPlans(this.dump, liveKeys(this.dump.repos.map((r) => r.root).filter(Boolean)));
+          this.error = "";
+        }
       } catch (e) {
-        this.error = String(e?.message ?? e);
+        if (where === this.where) this.error = String(e?.message ?? e);
       }
       this.loading = false;
+      if (where !== this.where) this.load(cx);
       cx.notify();
     });
   }
@@ -211,13 +227,25 @@ export default class Plans extends View {
     const left = h_flex()
       .gap(10)
       .items_baseline()
+      .when(Boolean(this.home), (el) =>
+        el.child(
+          div()
+            .id("plans-home")
+            .text_size(13)
+            .text_color(t.muted)
+            .cursor_pointer()
+            .hover((s) => s.text_color(t.foreground))
+            .on_click((_e, cx) => this.goHome(cx))
+            .child(`← ${this.home?.name ?? ""}`),
+        ),
+      )
       .child(div().text_size(18).font_semibold().child("Plans"))
       .child(div().font_family(MONO).text_size(12).text_color(t.muted).child(`${repo}${this.where.machine ? ` on ${this.where.machine}` : ""}${d ? ` · ${clock(d.now)}` : ""}`));
 
     let body;
     if (this.error) body = this.note(t, `Couldn't read the plans: ${this.error}`);
     else if (!d) body = this.note(t, this.where.cwd ? "Reading the plans…" : "No folder here: focus a terminal in a repo.");
-    else if (!d.files.length) body = this.note(t, `No plans: ${d.root || this.where.cwd} has no *-PLAN.md under docs/plans or docs/plans-<person>.`);
+    else if (!d.files.length) body = this.empty(t, d);
     else {
       const { groups, people } = this.data;
       // Plans from more than one plans root (docs/plans-jake, docs/plans-adam ...) say whose they are.
@@ -235,6 +263,69 @@ export default class Plans extends View {
 
   note(t, text) {
     return div().px(24).py(20).text_size(13).text_color(t.muted).child(text);
+  }
+
+  // No plans in this repo: say so, then list the repos open elsewhere on this
+  // machine that have plans. A click reads that one instead; ← goes back.
+  empty(t, d) {
+    const root = d.root || this.where.cwd;
+    const name = root.split("/").pop();
+    const alts = d.alts ?? [];
+    const rows = alts.map((a, i) =>
+      h_flex()
+        .id(`plans-alt-${i}`)
+        .flex_none()
+        .px(24)
+        .py(8)
+        .gap(12)
+        .items_baseline()
+        .cursor_pointer()
+        .hover((s) => s.bg(t.hover))
+        .on_click((_e, cx) => this.open(cx, a.root))
+        .child(div().flex_none().text_size(13).font_semibold().child(a.root.split("/").pop()))
+        .child(div().flex_1().min_w(0).truncate().font_family(MONO).text_size(11).text_color(t.dim).child(a.root))
+        .child(div().flex_none().text_size(12).text_color(t.muted).child(`${a.count} plan${a.count === 1 ? "" : "s"}`)),
+    );
+    return v_flex()
+      .id("plans-empty")
+      .flex_1()
+      .min_h(0)
+      .pb(16)
+      .overflow_y_scrollbar()
+      .child(
+        v_flex()
+          .px(24)
+          .pt(20)
+          .pb(16)
+          .gap(6)
+          .child(div().text_size(15).font_semibold().child(`No plans in ${name}`))
+          .child(div().text_size(12).text_color(t.muted).child(`${root} has no *-PLAN.md under docs/plans or docs/plans-<person>.`)),
+      )
+      .when(alts.length > 0, (el) =>
+        el
+          .child(div().px(24).pt(8).pb(6).border_t(1).border_color(t.border).text_size(11).font_semibold().text_color(t.dim).child("PLANS ELSEWHERE ON THIS MACHINE"))
+          .children(rows),
+      );
+  }
+
+  // Read another folder's plans in this panel (from the empty state's list).
+  open(cx, root) {
+    if (!this.home) this.home = { ...this.where, name: (this.dump?.root || this.where.cwd).split("/").pop() };
+    this.where = { ...this.where, cwd: root, cwds: [root] };
+    this.dump = this.data = null;
+    this.nav = [];
+    cx.notify();
+    this.load(cx);
+  }
+
+  // Back to the folder the panel opened on.
+  goHome(cx) {
+    this.where = this.home;
+    this.home = null;
+    this.dump = this.data = null;
+    this.nav = [];
+    cx.notify();
+    this.load(cx);
   }
 
   groupHead(t, g, count) {

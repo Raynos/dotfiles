@@ -35,11 +35,13 @@
 //   `<NAME>-SAGA.md` pointers to sagas in other repos (J543) are not plans
 //   and are not followed: a saga shows in the repo it lives in.
 
-// The shell script the mod runs (on the space's machine), given folders to
-// try in order; it reads the first one's repo that has plans. It prints the
-// repo root, the owner, then the repo's recent plan commits and its plan
-// files. Records start with \036: `R\t<repo>\t<root>` (repo is empty: this
-// one) or `F\t<path>` (a file in that repo).
+// The shell script the mod runs (on the space's machine), given the focused
+// folder, then other folders on that machine. It reads only the focused
+// folder's repo: the repo root, the owner, then the repo's recent plan commits
+// and its plan files. Records start with \036: `R\t<repo>\t<root>` (repo is
+// empty: this one) or `F\t<path>` (a file in that repo). When that repo has
+// no plans, it prints `ALT\t<count>\t<root>` instead for each other folder's
+// repo that has some, and the empty state offers them.
 export const DUMP = String.raw`
 # A checkout's plans roots: docs/plans and each person's docs/plans-<folder>.
 roots() {
@@ -47,20 +49,28 @@ roots() {
     case "\${d##*/}" in plans | plans-[a-z]*) [ -d "$d" ] && printf '%s\n' "docs/\${d##*/}" ;; esac
   done
 }
-# The folders to try, in order (the focused pane's, then the tab's other
-# panes'): the first whose repo has a plans root; else the first folder's repo.
-root=
-for cand in "$@"; do
-  r=$(git -C "$cand" rev-parse --show-toplevel 2>/dev/null) || r=$cand
-  first=\${first:-$r}
-  if [ -n "$(roots "$r")" ]; then root=$r; break; fi
-done
-root=\${root:-$first}
+# Only the first folder's repo is read. The rest are offered, and only when
+# that repo has no plans: one ALT line for each other repo that has some.
+root=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || root=$1
+shift
 printf 'ROOT\t%s\n' "$root"
 printf 'OWNER\t%s\n' "$(git -C "$root" config user.name 2>/dev/null)"
 printf 'NOW\t%s\n' "$(date +%s)"
 mine=$(roots "$root")
-[ -n "$mine" ] || exit 0
+if [ -z "$mine" ]; then
+  seen=$root
+  for cand in "$@"; do
+    r=$(git -C "$cand" rev-parse --show-toplevel 2>/dev/null) || continue
+    printf '%s\n' "$seen" | grep -Fxq -- "$r" && continue
+    seen=$(printf '%s\n%s' "$seen" "$r")
+    rr=$(roots "$r")
+    [ -n "$rr" ] || continue
+    n=$(for sub in $rr; do find "$r/$sub" -type f -iname '*plan.md' -not -path '*/support/*'; done | wc -l | tr -d ' ')
+    [ "$n" -gt 0 ] || continue
+    printf 'ALT\t%s\t%s\n' "$n" "$r"
+  done
+  exit 0
+fi
 # emit <checkout> <repo> <folder>...: its recent plan commits, then its plan files.
 emit() {
   c=$1 label=$2
@@ -84,16 +94,22 @@ fi
 
 /**
  * The script's output: { root, owner, now (s), repos: [{ repo, root }],
- * files: [{ repo, root, path, text, ticked }] }. repo is "" for the focused
- * repo; ticked is the file's newest commit in the last 3 days (s), or null.
+ * files: [{ repo, root, path, text, ticked }], alts: [{ root, count }] }.
+ * repo is "" for the focused repo; ticked is the file's newest commit in the
+ * last 3 days (s), or null. alts are other repos with plans, listed only when
+ * the focused repo has none.
  */
 export function parseDump(out) {
   const [head, ...recs] = out.split("\x1e");
-  const res = { root: "", owner: "", now: Math.floor(Date.now() / 1000), repos: [], files: [], parsed: null };
+  const res = { root: "", owner: "", now: Math.floor(Date.now() / 1000), repos: [], files: [], alts: [], parsed: null };
   for (const line of head.split("\n")) {
     if (line.startsWith("ROOT\t")) res.root = line.slice(5);
     else if (line.startsWith("OWNER\t")) res.owner = line.slice(6).trim();
     else if (line.startsWith("NOW\t")) res.now = Number(line.slice(4)) || res.now;
+    else if (line.startsWith("ALT\t")) {
+      const [, n, root] = line.split("\t");
+      if (root) res.alts.push({ root, count: Number(n) || 0 });
+    }
   }
   let repo = null;
   for (const rec of recs) {
