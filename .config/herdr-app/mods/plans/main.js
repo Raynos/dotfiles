@@ -48,6 +48,11 @@ function ago(s, now) {
   return h < 24 ? `${h}h ago` : `${Math.round(h / 24)}d ago`;
 }
 const clock = (s) => new Date(s * 1000).toTimeString().slice(0, 5);
+// A folder with the home folder (on any machine) as ~.
+const tilde = (p) => p.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, "~");
+// Each repo's own color, the same every time: hues that read on dark and light themes alike.
+const HUES = ["#5b8def", "#7fcf9b", "#f3a06b", "#c792ea", "#e9b44c", "#f07178", "#4fc1c9", "#ff8fb1"];
+const hueOf = (name) => HUES[[...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % HUES.length];
 const pctOf = (p) => (p.total ? Math.round((p.done / p.total) * 100) : 0);
 
 // Where to look, on the focused space's machine. The focused pane's folder
@@ -271,41 +276,106 @@ export default class Plans extends View {
     const root = d.root || this.where.cwd;
     const name = root.split("/").pop();
     const alts = d.alts ?? [];
-    const rows = alts.map((a, i) =>
-      h_flex()
+    const hero = h_flex()
+      .flex_none()
+      .mx(24)
+      .mt(12)
+      .mb(20)
+      .p(18)
+      .gap(16)
+      .items_center()
+      .rounded(14)
+      .border_1()
+      .border_color(t.border)
+      .bg(t.surface)
+      .child(this.tile(t, name, 44, 18))
+      .child(
+        v_flex()
+          .flex_1()
+          .min_w(0)
+          .gap(4)
+          .child(div().text_size(17).font_semibold().child(`No plans in ${name}`))
+          .child(div().text_size(12).text_color(t.muted).child(alts.length ? "Nothing under docs/plans here yet. Open another repo's plans:" : "Nothing under docs/plans here yet."))
+          .child(div().truncate().font_family(MONO).text_size(11).text_color(t.dim).child(tilde(root))),
+      );
+    const cards = alts.map((a, i) => {
+      const n = a.root.split("/").pop();
+      const hue = hueOf(n);
+      return h_flex()
         .id(`plans-alt-${i}`)
         .flex_none()
-        .px(24)
-        .py(8)
+        .w(320)
+        .p(14)
         .gap(12)
-        .items_baseline()
+        .items_center()
+        .rounded(12)
+        .border_1()
+        .border_color(`${hue}40`)
+        .bg(`${hue}0f`)
         .cursor_pointer()
-        .hover((s) => s.bg(t.hover))
+        .hover((s) => s.bg(`${hue}24`).border_color(hue))
         .on_click((_e, cx) => this.open(cx, a.root))
-        .child(div().flex_none().text_size(13).font_semibold().child(a.root.split("/").pop()))
-        .child(div().flex_1().min_w(0).truncate().font_family(MONO).text_size(11).text_color(t.dim).child(a.root))
-        .child(div().flex_none().text_size(12).text_color(t.muted).child(`${a.count} plan${a.count === 1 ? "" : "s"}`)),
-    );
+        .child(this.tile(t, n, 38, 16))
+        .child(
+          v_flex()
+            .flex_1()
+            .min_w(0)
+            .gap(3)
+            .child(div().truncate().text_size(14).font_semibold().child(n))
+            .child(div().truncate().font_family(MONO).text_size(11).text_color(t.dim).child(tilde(a.root.split("/").slice(0, -1).join("/")) || "/")),
+        )
+        .child(
+          v_flex()
+            .flex_none()
+            .items_end()
+            .child(div().font_family(MONO).text_size(20).font_semibold().text_color(hue).child(String(a.count)))
+            .child(div().text_size(10).text_color(t.dim).child(a.count === 1 ? "plan" : "plans")),
+        )
+        .child(div().flex_none().text_size(16).text_color(t.dim).child("›"));
+    });
     return v_flex()
       .id("plans-empty")
       .flex_1()
       .min_h(0)
-      .pb(16)
+      .pb(24)
       .overflow_y_scrollbar()
-      .child(
-        v_flex()
-          .px(24)
-          .pt(20)
-          .pb(16)
-          .gap(6)
-          .child(div().text_size(15).font_semibold().child(`No plans in ${name}`))
-          .child(div().text_size(12).text_color(t.muted).child(`${root} has no *-PLAN.md under docs/plans or docs/plans-<person>.`)),
-      )
+      .child(hero)
       .when(alts.length > 0, (el) =>
         el
-          .child(div().px(24).pt(8).pb(6).border_t(1).border_color(t.border).text_size(11).font_semibold().text_color(t.dim).child("PLANS ELSEWHERE ON THIS MACHINE"))
-          .children(rows),
+          .child(
+            h_flex()
+              .flex_none()
+              .px(24)
+              .pb(10)
+              .gap(8)
+              .items_baseline()
+              .child(div().text_size(13).font_semibold().child("Repos with plans"))
+              .child(div().text_size(13).text_color(t.muted).child(String(alts.length)))
+              .child(div().flex_1())
+              .child(div().text_size(11).text_color(t.dim).child(`open on ${this.where.machine ?? "this computer"}`)),
+          )
+          .child(h_flex().flex_none().flex_wrap().px(24).gap(12).children(cards)),
       );
+  }
+
+  // A repo's letter on a tile in its own color, like the sidebar's spaces.
+  tile(t, name, size, text) {
+    const hue = hueOf(name);
+    return div()
+      .flex_none()
+      .w(size)
+      .h(size)
+      .rounded(Math.round(size / 4))
+      .flex()
+      .items_center()
+      .justify_center()
+      .bg(`${hue}33`)
+      .border_1()
+      .border_color(`${hue}66`)
+      .text_size(text)
+      .font_semibold()
+      .text_color(hue)
+      .child((name.match(/[a-z0-9]/i)?.[0] ?? "?").toUpperCase());
   }
 
   // Read another folder's plans in this panel (from the empty state's list).
