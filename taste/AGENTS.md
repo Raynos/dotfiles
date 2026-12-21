@@ -45,7 +45,8 @@ file that breaks a rule here is not precedent.
 - Tests
   - Through the public entry point, on data the test creates, against
     real dependencies. No mocks, no model calls, no production data.
-  - Never move code into its own file to test it.
+  - Never move code into its own file to test it; export it where it
+    stands.
 
 - Also
   - Comment only a non-obvious why.
