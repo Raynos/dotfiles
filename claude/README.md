@@ -18,6 +18,7 @@ Runtime state in `~/.claude` is never touched.
 
 | Item                       | What it is                                              |
 | -------------------------- | ------------------------------------------------------- |
+| `CLAUDE.md`                | The global rules file; a symlink to [`../taste/AGENTS.md`](../taste/README.md), which Codex and Cursor read too |
 | `settings.managed.json`    | The subset of `settings.json` this repo owns (merged, not linked) |
 | `set-label.sh`             | Sets the status-line goal label (+ Herdr tag)           |
 | `session-label-remind.sh`  | `UserPromptSubmit` hook: nudge to refresh a stale label |

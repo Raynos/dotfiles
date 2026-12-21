@@ -77,7 +77,8 @@ for item in "${ITEMS[@]}"; do
 done
 
 # The global rules file (~/.claude/CLAUDE.md) is loaded into every session, so it
-# stays a short bullet list; the old one grew to 9KB. The session-label rule is
+# stays a short bullet list; the old one grew to 9KB. CLAUDE.md here is a
+# symlink to ../taste/AGENTS.md, which Codex reads too. The session-label rule is
 # injected by session-label-remind.sh when the label is unset or stale.
 
 # Merge the managed subset of settings.json in place, leaving app-owned keys
