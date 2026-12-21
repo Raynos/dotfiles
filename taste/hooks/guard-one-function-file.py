@@ -43,8 +43,10 @@ PRIVATE_FUNCTION = re.compile(r"^(?:async\s+)?function\b\s*\*?\s*([\w$]+)")
 PRIVATE_BINDING = re.compile(r"^(?:const|let|var)\s+([\w$]+)")
 PRIVATE_OTHER = re.compile(r"^(?:abstract\s+)?(?:class|enum|namespace)\s+([\w$]+)")
 CJS_EXPORT = re.compile(r"^(?:module\.exports|exports)(?:\.([\w$]+))?\s*=\s*(.*)$", re.S)
-# The value itself is a function; `schema.refine(v => ...)` or `parser.map(function () {})` are not.
-FUNCTION_START = re.compile(r"^(?:async\s+)?(?:function\b|\([^)]*\)\s*(?::[^=]+?)?=>|[\w$]+\s*=>|<[^>]*>\s*\()", re.S)
+FUNCTION_START = re.compile(r"^(?:async\s+)?(?:function\b|[\w$]+\s*=>|(?:<[^>]*>\s*)?(\())", re.S)
+ARROW = re.compile(r"\s*(?::[^=]+?)?=>", re.S)
+# What a `/` follows when it opens a regular expression and does not divide.
+REGEX_AFTER = re.compile(r"(?:^|[(,=:\[!&|?{};+\-*%<>~^]|\b(?:return|typeof|case|in|of|delete|void|throw|new|else|do|yield|await))$")
 
 
 def initializer(statement):
@@ -63,12 +65,23 @@ def initializer(statement):
 
 
 def is_function(value):
-    return bool(FUNCTION_START.match(value))
+    """True when the value itself is a function. `schema.refine(v => ...)`, `<Options>({ ... })` and
+    `(() => { ... })()` are values: an arrow function's parameter list is followed by `=>`."""
+    m = FUNCTION_START.match(value)
+    if not m or m.group(1) is None:
+        return bool(m)
+    depth = 0
+    for i in range(m.start(1), len(value)):
+        depth += (value[i] in "([{") - (value[i] in ")]}")
+        if depth == 0:
+            return bool(ARROW.match(value, i + 1))
+    return False
 
 
 def skeleton(src):
-    """The source with comments and string contents blanked, so brackets and keywords that remain are code."""
-    out, i, n, mode = [], 0, len(src), None
+    """The source with comments, string contents and regular expressions blanked, so brackets and keywords that
+    remain are code."""
+    out, i, n, mode, in_class = [], 0, len(src), None, False
     while i < n:
         c, d = src[i], src[i + 1] if i + 1 < n else ""
         if mode is None:
@@ -80,11 +93,10 @@ def skeleton(src):
                 mode = "block"
                 i += 2
                 continue
-            if c in "'\"`":
+            if c == "/" and REGEX_AFTER.search("".join(out).rstrip()[-10:]):
+                mode, in_class = "regex", False
+            elif c in "'\"`":
                 mode = c
-                out.append(c)
-                i += 1
-                continue
             out.append(c)
         elif mode == "line":
             if c == "\n":
@@ -97,21 +109,31 @@ def skeleton(src):
                 continue
             if c == "\n":
                 out.append(c)
-        else:
-            if c == "\\":
-                i += 2
-                continue
-            if c == mode:
+        elif c == "\\":
+            i += 2
+            continue
+        elif mode == "regex":
+            # A `/` inside a character class does not end it; a line end does, because then it was a division.
+            if c == "\n" or (c == "/" and not in_class):
                 mode = None
                 out.append(c)
-            elif c == "\n":
-                out.append(c)
+            elif c in "[]":
+                in_class = c == "["
+        elif c == mode:
+            mode = None
+            out.append(c)
+        elif c == "\n":
+            out.append(c)
+            # Only a template literal spans lines.
+            if mode != "`":
+                mode = None
         i += 1
     return "".join(out)
 
 
 def statements(src):
-    """Top-level statements: each starts on an unindented line while no bracket is open."""
+    """Top-level statements: each starts on an unindented line while no bracket is open. None when the brackets do
+    not balance: the source was not understood, so nothing is concluded from it."""
     found, depth, current = [], 0, None
     for line in skeleton(src).split("\n"):
         starts = depth == 0 and line[:1] not in ("", " ", "\t", "}", ")", "]", ">", ".", "?", ":", "|", "&", "+", "=", ",")
@@ -121,7 +143,11 @@ def statements(src):
             current = line
         elif current is not None:
             current += "\n" + line
-        depth = max(0, depth + sum(line.count(o) for o in "([{") - sum(line.count(c) for c in ")]}"))
+        depth += sum(line.count(o) for o in "([{") - sum(line.count(c) for c in ")]}")
+        if depth < 0:
+            return None
+    if depth:
+        return None
     if current is not None:
         found.append(current)
     return [s.strip() for s in found]
@@ -132,8 +158,11 @@ def verdict(path, content):
     lines = content.count("\n") + (0 if content.endswith("\n") or not content else 1)
     if lines > LIMIT or not SOURCE.search(path) or EXEMPT.search(path):
         return None
+    found = statements(content)
+    if found is None:
+        return None
     functions, exported, exported_names = set(), [], set()
-    for s in statements(content):
+    for s in found:
         if IGNORED.match(s) or REQUIRE.match(s):
             continue
         if REEXPORT.match(s):

@@ -6,7 +6,7 @@ Paths sit under a directory that does not exist, so every file is new; the log g
 classifier is driven the other three ways: a Codex apply_patch payload, a Cursor preToolUse payload, and `--staged`
 inside a real repository.
 """
-import importlib.util, json, os, subprocess, sys, tempfile
+import json, os, subprocess, sys, tempfile
 
 HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "guard-one-function-file.py")
 ROOT = "/nonexistent-one-function-guard/repo/src"
@@ -56,6 +56,16 @@ PARSER = "var lexemes = require('./lexemes.js')\n\nvar tuple = lexemes.open\n   
 # A formatter closes a multi-line generic at column 0; that line continues the type, it does not start a statement.
 GENERIC_TYPE = "import type { Entity } from './types'\n\nexport type Row = Pick<\n  Entity,\n  'id' | 'hash'\n> & { active: boolean }\n\nexport function hashOf(row: Row): string {\n  return row.active ? row.hash : ''\n}\n"
 OBJECT_EXPORT = "const util = require('node:util')\n\nconst SECOND = 1000\n\nasync function withLock(path, fn) {\n  await util.promisify(lock)(path, SECOND)\n  return fn()\n}\n\nmodule.exports = { withLock }\n"
+# The brackets, quotes and slashes inside a regular expression are not code: they must not hide a later export.
+REGEX_HELPER = "export function host(url: string): string {\n  return url.replace(/^https?:\\/\\//, '').split(/[/?#]/)[0]\n}\n"
+TWO_AFTER_REGEX = REGEX_HELPER + "\nexport function b() {\n  return 2\n}\n"
+REGEX_BRACE = "export function run() {}\nconst pattern = /{/\nexport const count = 1\n"
+# Here the `/` after `)` cannot be told from a division, so the brackets do not balance and nothing is concluded.
+REGEX_UNSURE = "export function run(s) {\n  if (s) /[{]/.test(s)\n  return 1\n}\nexport const count = 1\n"
+# A type assertion and a call that runs at once are values; a generic arrow function is a function.
+ASSERTION = "export const options = <Options>({ retries: 3, backoff: () => 100 })\n"
+CALLED = "export const client = (() => {\n  return connect()\n})()\n"
+GENERIC_ARROW = "export const first = <T>(rows: T[]): T => {\n  return rows[0]\n}\n"
 
 CASES = [
     ("storage/key-of-row.ts", HELPER, 2),
@@ -68,6 +78,13 @@ CASES = [
     ("pick.ts", TYPED_ARROW, 2),
     ("lib/lock.js", OBJECT_EXPORT, 2),
     ("storage/hash-of.ts", GENERIC_TYPE, 2),
+    ("net/host.ts", REGEX_HELPER, 2),
+    ("rows/first.ts", GENERIC_ARROW, 2),
+    ("net/hosts.ts", TWO_AFTER_REGEX, 0),
+    ("pattern.ts", REGEX_BRACE, 0),
+    ("unsure.ts", REGEX_UNSURE, 0),
+    ("options.ts", ASSERTION, 0),
+    ("client.ts", CALLED, 0),
     ("schema.ts", SCHEMA, 0),
     ("parser/tuple.js", PARSER, 0),
     ("two.ts", TWO, 0),
@@ -125,23 +142,6 @@ def main():
             ok = got == want
             bad += not ok
             print("ok  " if ok else "FAIL", got, name)
-
-        # A path git ignores is scratch: it passes. The temp dir is exempt by path, so ask the function itself.
-        spec = importlib.util.spec_from_file_location("guard", HOOK)
-        guard = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(guard)
-        repo = os.path.join(tmp, "repo")
-        os.makedirs(os.path.join(repo, "src"))
-        subprocess.run(["git", "init", "-q", repo], check=True, capture_output=True)
-        with open(os.path.join(repo, ".gitignore"), "w") as f:
-            f.write("/tmp/\n")
-        for rel, want in (("tmp/deep/probe.ts", True), ("src/probe.ts", False)):
-            got = guard.ignored(os.path.join(repo, rel))
-            bad += got != want
-            print("ok  " if got == want else "FAIL", got, "git ignores " + rel)
-        got = guard.ignored("/nonexistent-one-function-guard/x.ts")
-        bad += got is not False
-        print("ok  " if got is False else "FAIL", got, "no repository")
 
         # Garbage on stdin fails open.
         p = subprocess.run([sys.executable, HOOK], input="not json", capture_output=True, text=True, env=env)
@@ -204,9 +204,13 @@ def main():
                                   env=env).returncode
 
         git("init", "-q")
+        # A path git ignores is scratch that never reaches a pull request: a Write there passes.
+        write(".gitignore", "/build/\n")
+        results = [("write to a path git ignores", run(os.path.join(repo, "build/deep/probe.ts"), HELPER, log), 0),
+                   ("write beside it", run(os.path.join(repo, "src/probe.ts"), HELPER, log), 2)]
         write("src/module.ts", TWO)
         git("add", "src/module.ts")
-        results = [("commit adds a module", staged(), 0)]
+        results.append(("commit adds a module", staged(), 0))
         git("commit", "-q", "-m", "module")
         write("src/module.ts", HELPER)
         git("add", "src/module.ts")
