@@ -13,6 +13,16 @@
       {
         "hooks": [
           {
+            "command": "f=\"$HOME/.config/taste/hooks/guard-one-function-file.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\"",
+            "type": "command",
+            "timeout": 5
+          }
+        ],
+        "matcher": "apply_patch"
+      },
+      {
+        "hooks": [
+          {
             "command": "python3 \"$HOME/.claude/hooks/guard-chrome-keychain.py\"",
             "type": "command",
             "timeout": 5
@@ -26,6 +36,11 @@
             "type": "command",
             "command": "bash \"$HOME/.claude/hooks/yield-to-ui.sh\"",
             "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "f=\"$HOME/.config/taste/hooks/guard-pr-create.py\"; [ -f \"$f\" ] || exit 0; exec python3 \"$f\"",
+            "timeout": 20
           }
         ],
         "matcher": "Bash"
