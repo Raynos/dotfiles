@@ -41,7 +41,9 @@ the moment it is made, in whichever tool made it.
   hooks, or by me.
 - Push: the same check on the files my own commits in the push add. It
   catches a commit made with `--no-verify`. Commits by other authors, and
-  commits the remote already has, are not judged.
+  commits any branch of the remote already has, are not judged, so merging
+  the default branch in brings nothing back. The first push to a remote
+  with no branch known here is not judged either.
 - `gh pr create`: the same check on everything the branch adds, plus a
   recorded review against `AGENTS.md` when the branch adds a source file or
   300 source lines.

@@ -277,29 +277,22 @@ def created_by_commit():
 
 
 def created_by_push(remote):
-    """(path, content) for each file added by my own commits in the push; git gives the refs on stdin."""
+    """(path, content) for each file added by my own commits that the remote lacks; git gives the refs on stdin."""
     root = git(os.getcwd(), "rev-parse", "--show-toplevel").strip()
     email = git(root, "config", "user.email").strip()
-    if not root or not email:
+    # With no branch of the remote known here there is nothing to measure from: the first push of an old
+    # repository would judge its whole history.
+    if not root or not email or not git(root, "for-each-ref", "--count=1", f"refs/remotes/{remote}/").strip():
         return []
-    head = git(root, "symbolic-ref", "--short", f"refs/remotes/{remote}/HEAD").strip()
     created = {}
     for line in sys.stdin.read().split("\n"):
         refs = line.split()
         if len(refs) != 4 or not refs[1].strip("0"):
             continue
-        tip, known = refs[1], refs[3]
-        # What the remote already has is not new. A new branch, or a remote commit this clone lacks, is measured
-        # from where the branch left the default branch.
-        ancestor = known.strip("0") and subprocess.run(
-            ["git", "-C", root, "merge-base", "--is-ancestor", known, tip], capture_output=True, timeout=10).returncode == 0
-        base = known if ancestor else ""
-        for candidate in ([] if base else [head, f"{remote}/master", f"{remote}/main"]):
-            base = base or (candidate and git(root, "merge-base", candidate, tip).strip())
-        if not base:
-            continue
-        names = git(root, "log", "--no-merges", "--diff-filter=A", "--name-only", "--format=", "--author=" + email,
-                    f"{base}..{tip}").split("\n")
+        tip = refs[1]
+        # Commits on any branch of the remote are not new, so the default branch merged into this one is skipped.
+        names = git(root, "log", "--no-merges", "--diff-filter=A", "--name-only", "--format=", "--fixed-strings",
+                    "--author=" + email, tip, "--not", f"--remotes={remote}").split("\n")
         for name in names:
             path = os.path.join(root, name)
             if name and SOURCE.search(name) and not EXEMPT.search(path) and path not in created:

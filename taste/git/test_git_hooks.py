@@ -137,8 +137,20 @@ def main():
         git(plain, "switch", "-q", "-c", "feature")
         sneak(plain, "src/on-a-branch.ts")
         done = git(plain, "push", "-q", "origin", "feature")
-        check("push: a new branch is measured from the default branch",
+        check("push: a new branch is judged on the commits the remote lacks",
               done.returncode != 0 and "on-a-branch.ts" in done.stderr and "sneak.ts" not in done.stderr, done.stderr)
+        # A helper file of mine that the default branch already has comes back in through a merge. It is not new.
+        git(plain, "switch", "-q", "main")
+        sneak(plain, "src/already-there.ts")
+        git(plain, "push", "-q", "--no-verify", "origin", "main")
+        git(plain, "switch", "-q", "-c", "topic", "main~1")
+        commit(plain, "src/topic.ts", MODULE)
+        first = git(plain, "push", "-q", "origin", "topic")
+        git(plain, "merge", "-q", "--no-edit", "main")
+        done = git(plain, "push", "-q", "origin", "topic")
+        check("push: a merge of the default branch is not judged again",
+              first.returncode == 0 and done.returncode == 0 and os.path.exists(os.path.join(plain, "src/already-there.ts")),
+              first.stderr + done.stderr)
 
         # A husky repository sets its own core.hooksPath, so git never reaches ./dispatch. Husky's runner sources
         # ~/.config/husky/init.sh, which is front-run.sh.
