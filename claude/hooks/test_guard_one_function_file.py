@@ -51,6 +51,8 @@ TYPED_ARROW = "export const pick: (rows: Row[]) => Row = rows => {\n  return row
 # A value built by calls is not a function, whatever callbacks it holds.
 SCHEMA = "import { z } from 'zod'\n\nexport const schema = z.object({ id: z.string() }).refine(v => v.id.length > 0)\n"
 PARSER = "var lexemes = require('./lexemes.js')\n\nvar tuple = lexemes.open\n    .map(function toTuple(values) {\n        return values\n    })\n\nmodule.exports = tuple\n"
+# A formatter closes a multi-line generic at column 0; that line continues the type, it does not start a statement.
+GENERIC_TYPE = "import type { Entity } from './types'\n\nexport type Row = Pick<\n  Entity,\n  'id' | 'hash'\n> & { active: boolean }\n\nexport function hashOf(row: Row): string {\n  return row.active ? row.hash : ''\n}\n"
 OBJECT_EXPORT = "const util = require('node:util')\n\nconst SECOND = 1000\n\nasync function withLock(path, fn) {\n  await util.promisify(lock)(path, SECOND)\n  return fn()\n}\n\nmodule.exports = { withLock }\n"
 
 CASES = [
@@ -63,6 +65,7 @@ CASES = [
     ("commented.ts", COMMENTED, 2),
     ("pick.ts", TYPED_ARROW, 2),
     ("lib/lock.js", OBJECT_EXPORT, 2),
+    ("storage/hash-of.ts", GENERIC_TYPE, 2),
     ("schema.ts", SCHEMA, 0),
     ("parser/tuple.js", PARSER, 0),
     ("two.ts", TWO, 0),

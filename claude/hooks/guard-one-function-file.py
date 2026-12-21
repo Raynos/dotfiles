@@ -105,7 +105,7 @@ def statements(src):
     """Top-level statements: each starts on an unindented line while no bracket is open."""
     found, depth, current = [], 0, None
     for line in skeleton(src).split("\n"):
-        starts = depth == 0 and line[:1] not in ("", " ", "\t", "}", ")", "]", ".", "?", ":", "|", "&", "+", "=", ",")
+        starts = depth == 0 and line[:1] not in ("", " ", "\t", "}", ")", "]", ">", ".", "?", ":", "|", "&", "+", "=", ",")
         if starts:
             if current is not None:
                 found.append(current)
