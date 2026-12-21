@@ -24,6 +24,7 @@ Runtime state in `~/.claude` is never touched.
 | `statusline.sh`            | Status-line goal + usage cache; the first widget of [ccstatusline](../ccstatusline/settings.json) |
 | `statusline-chain.sh`      | Runs ccstatusline inside repos whose own `statusLine` overrides ours (depscan); `CLAUDE_STATUSLINE_CHAIN` points at it |
 | `usage-log.sh`             | Hourly cron (`17 * * * *`, symlinked to `~/.claude/usage-log.sh`): appends OpenUsage limits per account + the active login email to `~/.claude/usage-log/<ISO week>.jsonl` |
+| `hooks/guard-one-function-file.py` | `PreToolUse` (Write) hook: refuses a new JS/TS file of 60 lines or fewer whose whole runtime content is one exported function; the helper goes in the module that owns its types or callers. Tests, configs, framework-routed files, scratch and git-ignored paths pass. Hatch: `--allow <path> "<file considered, why it cannot hold the code>"`; blocks and allowances are logged to `~/.claude/one-function-file.log` |
 | `skills/herdr/`            | `herdr` skill: points at `hc --skill`, `herdr-app --skill` |
 | `skills/token-optimize-plan/` | Rates a plan's rows: Opus or Sonnet, high or medium effort. Read-only report; runs forked on Opus high |
 | `mods/inline-images/`      | Claude Code mod: draws images sent with `SendUserFile` as pictures under their `[image]` row (kitty graphics, e.g. Herdr). Not linked: loaded in place via `CLAUDE_CODE_PLUGIN_DIRS` in `settings.managed.json`. macOS only (`sips`); PNG thumbnails cached in `/private/tmp/claude-inline-images/` |

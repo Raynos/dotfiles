@@ -74,6 +74,16 @@
             "timeout": 5
           }
         ]
+      },
+      {
+        "matcher": "Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/.claude/hooks/guard-one-function-file.py\"",
+            "timeout": 5
+          }
+        ]
       }
     ],
     "SessionStart": [
