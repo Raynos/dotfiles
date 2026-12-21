@@ -26,6 +26,7 @@ the moment it is made, in whichever tool made it.
 | Rules file     | `CLAUDE.md` | `AGENTS.md`   | rule (a copy) |            |
 | File created   | `Write`     | `apply_patch` | `Write`       |            |
 | Commit         |             |               |               | pre-commit |
+| Push           |             |               |               | pre-push   |
 | `gh pr create` | Bash hook   | Bash hook     | shell hook    |            |
 
 - Rules file: `../claude/CLAUDE.md` and `../codex/AGENTS.md` are symlinks to
@@ -38,6 +39,9 @@ the moment it is made, in whichever tool made it.
 - Commit: the same check on the files a commit adds. It catches what the
   agent hooks cannot see: a file made by a shell command, by a tool without
   hooks, or by me.
+- Push: the same check on the files my own commits in the push add. It
+  catches a commit made with `--no-verify`. Commits by other authors, and
+  commits the remote already has, are not judged.
 - `gh pr create`: the same check on everything the branch adds, plus a
   recorded review against `AGENTS.md` when the branch adds a source file or
   300 source lines.
@@ -55,10 +59,14 @@ Git reads hooks from one directory: `core.hooksPath` if set, else
   never reaches `git/dispatch`. Husky does this. Husky's runner sources
   `~/.config/husky/init.sh` before every hook, and `install.sh` links that to
   `git/front-run.sh`.
-- Not covered: a repo with its own hooks path that is not husky, and hook
-  names outside the fourteen in `git/hooks/` (`reference-transaction` and
-  `post-index-change` are left out because they fire on every ref and index
-  write).
+- Not covered: a repo with its own hooks path that is not husky; a husky
+  repo for a hook it does not define (husky's runner stops before
+  `init.sh` then); and hook names outside the fourteen in `git/hooks/`
+  (`reference-transaction` and `post-index-change` are left out because they
+  fire on every ref and index write).
+- Cost: git starts one shell per hook and the dispatcher starts nothing
+  else, about 0.1 s on a commit. Python starts only when a commit adds a
+  JS/TS file, and on a push.
 
 ## When a hook refuses
 
@@ -70,8 +78,8 @@ python3 ~/.config/taste/hooks/guard-one-function-file.py --allow <path> \
   "<existing file you considered, and why it cannot hold the code>"
 ```
 
-`git commit --no-verify` skips the commit check. Refusals and allowances are
-logged to `~/.local/state/taste/`.
+`--no-verify` skips the commit check or the push check. Refusals and
+allowances are logged to `~/.local/state/taste/`.
 
 Everything fails open: a missing `python3`, a crash, an unreadable file or a
 missing `~/.config/taste` lets the write or the commit through.

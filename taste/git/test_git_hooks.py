@@ -10,6 +10,7 @@ import os, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TASTE = os.path.dirname(HERE)
+GUARD = os.path.join(TASTE, "hooks", "guard-one-function-file.py")
 HELPER = "export function keyOfRow(row: { id: string }): string {\n  return row.id\n}\n"
 MODULE = "export function a() {\n  return 1\n}\n\nexport function b() {\n  return 2\n}\n"
 # What husky 9 installs as <hooks dir>/_/h: it sources the user's init file, then runs the repository's hook.
@@ -112,14 +113,44 @@ def main():
         done = commit(tree, "src/fourth.ts", MODULE)
         check("worktree: its commit-msg hook runs", done.returncode == 0 and read(f"{marks}/commit-msg") == "add src/fourth.ts\n")
 
+        # Push: a helper file of mine that got past the commit check is refused, and the repository's hook does not
+        # run. Once allowed it goes, and that hook gets the refs. Someone else's commit is not mine to judge.
+        def sneak(repo, rel, *config):
+            write(os.path.join(repo, rel), HELPER)
+            git(repo, "add", rel)
+            git(repo, *config, "commit", "-q", "--no-verify", "-m", "add " + rel)
+
+        git(plain, "reset", "-q")
+        sneak(plain, "src/sneak.ts")
+        write(f"{marks}/pre-push", "")
+        done = git(plain, "push", "-q", "origin", "main")
+        check("push: my helper file is refused before the repository's hook",
+              done.returncode != 0 and "BLOCKED" in done.stderr and read(f"{marks}/pre-push") == "", done.stderr)
+        subprocess.run([sys.executable, GUARD, "--allow", os.path.join(plain, "src/sneak.ts"),
+                        "module.ts is generated; nothing else imports Row"], capture_output=True, env=env)
+        done = git(plain, "push", "-q", "origin", "main")
+        check("push: an allowed file goes and the repository's hook gets the refs",
+              done.returncode == 0 and "refs/heads/main" in read(f"{marks}/pre-push"), done.stderr)
+        sneak(plain, "src/theirs.ts", "-c", "user.email=someone@example.com")
+        done = git(plain, "push", "-q", "origin", "main")
+        check("push: someone else's helper file passes", done.returncode == 0, done.stderr)
+        git(plain, "switch", "-q", "-c", "feature")
+        sneak(plain, "src/on-a-branch.ts")
+        done = git(plain, "push", "-q", "origin", "feature")
+        check("push: a new branch is measured from the default branch",
+              done.returncode != 0 and "on-a-branch.ts" in done.stderr and "sneak.ts" not in done.stderr, done.stderr)
+
         # A husky repository sets its own core.hooksPath, so git never reaches ./dispatch. Husky's runner sources
         # ~/.config/husky/init.sh, which is front-run.sh.
         husky = os.path.join(tmp, "husky")
         os.makedirs(husky)
         git(husky, "init", "-q")
+        stub = "#!/usr/bin/env sh\n. \"$(dirname \"$0\")/h\"\n"
         write(os.path.join(husky, ".husky", "_", "h"), HUSKY_RUNNER)
-        write(os.path.join(husky, ".husky", "_", "pre-commit"), "#!/usr/bin/env sh\n. \"$(dirname \"$0\")/h\"\n", True)
+        write(os.path.join(husky, ".husky", "_", "pre-commit"), stub, True)
+        write(os.path.join(husky, ".husky", "_", "pre-push"), stub, True)
         write(os.path.join(husky, ".husky", "pre-commit"), f"echo ran >> {marks}/husky\n")
+        write(os.path.join(husky, ".husky", "pre-push"), f"cat > {marks}/husky-push\n")
         git(husky, "config", "core.hooksPath", ".husky/_")
         done = commit(husky, "src/module.ts", MODULE)
         check("husky: a module commits and the repository's hook runs",
@@ -127,6 +158,18 @@ def main():
         done = commit(husky, "src/key-of-row.ts", HELPER)
         check("husky: a helper file is refused before the repository's hook",
               done.returncode != 0 and "BLOCKED" in done.stderr and read(f"{marks}/husky") == "ran\n", done.stderr)
+        git(husky, "reset", "-q")
+        husky_remote = os.path.join(tmp, "husky-remote.git")
+        git(tmp, "init", "-q", "--bare", husky_remote)
+        git(husky, "remote", "add", "origin", husky_remote)
+        done = git(husky, "push", "-q", "origin", "main")
+        check("husky: a push goes and the repository's hook gets the refs",
+              done.returncode == 0 and "refs/heads/main" in read(f"{marks}/husky-push"), done.stderr)
+        sneak(husky, "src/sneak.ts")
+        write(f"{marks}/husky-push", "")
+        done = git(husky, "push", "-q", "origin", "main")
+        check("husky: my helper file is refused at push before the repository's hook",
+              done.returncode != 0 and "BLOCKED" in done.stderr and read(f"{marks}/husky-push") == "", done.stderr)
 
         # Fails open: with the taste folder gone, commits go through and the repository's hooks still run.
         bare_home = os.path.join(tmp, "bare-home")

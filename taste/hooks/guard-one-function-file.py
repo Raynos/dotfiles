@@ -8,6 +8,8 @@ Runs in four places with one classifier:
   Codex        PreToolUse apply_patch   every `*** Add File:` section
   Cursor       preToolUse Write         a file that does not exist yet
   git          `--staged`, from ../git/front-run.sh on pre-commit: every file the commit adds
+               `--pushed <remote>`, on pre-push: every file my own commits in the push add, which catches a
+               commit made with --no-verify and leaves other people's commits alone
 Claude Code and Codex are refused with exit 2 + stderr, Cursor with a JSON permission on stdout.
 
 Judged only when the file is JS/TS (not JSX/TSX) and at most LIMIT lines. Tests, .d.ts, configs, stories,
@@ -274,6 +276,37 @@ def created_by_commit():
     return [(path, git(root, "show", ":" + os.path.relpath(path, root))) for path in paths if not EXEMPT.search(path)]
 
 
+def created_by_push(remote):
+    """(path, content) for each file added by my own commits in the push; git gives the refs on stdin."""
+    root = git(os.getcwd(), "rev-parse", "--show-toplevel").strip()
+    email = git(root, "config", "user.email").strip()
+    if not root or not email:
+        return []
+    head = git(root, "symbolic-ref", "--short", f"refs/remotes/{remote}/HEAD").strip()
+    created = {}
+    for line in sys.stdin.read().split("\n"):
+        refs = line.split()
+        if len(refs) != 4 or not refs[1].strip("0"):
+            continue
+        tip, known = refs[1], refs[3]
+        # What the remote already has is not new. A new branch, or a remote commit this clone lacks, is measured
+        # from where the branch left the default branch.
+        ancestor = known.strip("0") and subprocess.run(
+            ["git", "-C", root, "merge-base", "--is-ancestor", known, tip], capture_output=True, timeout=10).returncode == 0
+        base = known if ancestor else ""
+        for candidate in ([] if base else [head, f"{remote}/master", f"{remote}/main"]):
+            base = base or (candidate and git(root, "merge-base", candidate, tip).strip())
+        if not base:
+            continue
+        names = git(root, "log", "--no-merges", "--diff-filter=A", "--name-only", "--format=", "--author=" + email,
+                    f"{base}..{tip}").split("\n")
+        for name in names:
+            path = os.path.join(root, name)
+            if name and SOURCE.search(name) and not EXEMPT.search(path) and path not in created:
+                created[path] = git(root, "show", f"{tip}:{name}")
+    return list(created.items())
+
+
 def refused(files, minutes):
     found = []
     for path, content in files:
@@ -284,11 +317,10 @@ def refused(files, minutes):
     return found
 
 
-def message(found, staged):
+def message(found, doing):
     listed = "\n".join(f"  {path} ({name})" for path, name in found)
     return (
-        ("BLOCKED: this commit adds" if staged else "BLOCKED: this would create")
-        + " a file holding one small function:\n" + listed + "\n"
+        f"BLOCKED: this {doing} a file holding one small function:\n" + listed + "\n"
         "Standard: a small helper goes in the module that owns its types or its callers. Find that module (the one\n"
         "that exports what this function imports, or the file that calls it) and add the function there.\n"
         "Do not dodge this with a second export, padding, or a shell write.\n"
@@ -305,11 +337,13 @@ def main():
         log("allowed", os.path.abspath(sys.argv[2]), sys.argv[3].strip())
         print(f"allowed: {os.path.abspath(sys.argv[2])} (a write within {ALLOW_MINUTES} minutes, and its commit)")
         return 0
-    staged = len(sys.argv) >= 2 and sys.argv[1] == "--staged"
-    cursor = False
+    mode = sys.argv[1] if len(sys.argv) >= 2 else ""
+    cursor, doing = False, "would create"
     try:
-        if staged:
-            found = refused(created_by_commit(), None)
+        if mode == "--staged":
+            found, doing = refused(created_by_commit(), None), "commit adds"
+        elif mode == "--pushed":
+            found, doing = refused(created_by_push(sys.argv[2] if len(sys.argv) > 2 else "origin"), None), "push adds"
         else:
             data = json.load(sys.stdin)
             cursor = data.get("hook_event_name", "PreToolUse") != "PreToolUse"
@@ -321,10 +355,10 @@ def main():
             print(json.dumps({"permission": "allow"}))
         return 0
     if cursor:
-        print(json.dumps({"permission": "deny", "user_message": message(found, False),
-                          "agent_message": message(found, False)}))
+        print(json.dumps({"permission": "deny", "user_message": message(found, doing),
+                          "agent_message": message(found, doing)}))
         return 0
-    sys.stderr.write(message(found, staged))
+    sys.stderr.write(message(found, doing))
     return 2
 
 
