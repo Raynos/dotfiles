@@ -45,6 +45,7 @@ PRIVATE_OTHER = re.compile(r"^(?:abstract\s+)?(?:class|enum|namespace)\s+([\w$]+
 CJS_EXPORT = re.compile(r"^(?:module\.exports|exports)(?:\.([\w$]+))?\s*=\s*(.*)$", re.S)
 FUNCTION_START = re.compile(r"^(?:async\s+)?(?:function\b|[\w$]+\s*=>|(?:<[^>]*>\s*)?(\())", re.S)
 ARROW = re.compile(r"\s*(?::[^=]+?)?=>", re.S)
+NEXT_BINDING = re.compile(r"\s*[\w$]+\s*(?::[^=,]+)?=(?![=>])")
 # What a `/` follows when it opens a regular expression and does not divide.
 REGEX_AFTER = re.compile(r"(?:^|[(,=:\[!&|?{};+\-*%<>~^]|\b(?:return|typeof|case|in|of|delete|void|throw|new|else|do|yield|await))$")
 
@@ -173,7 +174,13 @@ def verdict(path, content):
             continue
         m = EXPORTED_BINDING.match(s)
         if m:
-            exported.append(("function" if is_function(initializer(s)) else "value", m.group(1)))
+            value, depth = initializer(s), 0
+            # `export const a = () => 1, b = () => 2` exports two and only the first is read here.
+            for i, c in enumerate(value):
+                depth += (c in "([{") - (c in ")]}")
+                if c == "," and depth == 0 and NEXT_BINDING.match(value, i + 1):
+                    return None
+            exported.append(("function" if is_function(value) else "value", m.group(1)))
             continue
         if EXPORTED_OTHER.match(s):
             exported.append(("value", "?"))
@@ -324,7 +331,9 @@ def created_by_push(remote):
     # repository would judge its whole history.
     if not root or not email or not git(root, "for-each-ref", "--count=1", f"refs/remotes/{remote}/").strip():
         return []
-    created = {}
+    # A set: two pushed branches that share commits give the same file twice, and two that each added the path
+    # with different content give both versions.
+    created = set()
     for line in sys.stdin.read().split("\n"):
         refs = line.split()
         if len(refs) != 4 or not refs[1].strip("0"):
@@ -335,9 +344,9 @@ def created_by_push(remote):
                     "--author=" + email, tip, "--not", f"--remotes={remote}").split("\n")
         for name in names:
             path = os.path.join(root, name)
-            if name and SOURCE.search(name) and not EXEMPT.search(path) and path not in created:
-                created[path] = git(root, "show", f"{tip}:{name}")
-    return list(created.items())
+            if name and SOURCE.search(name) and not EXEMPT.search(path):
+                created.add((path, git(root, "show", f"{tip}:{name}")))
+    return sorted(created)
 
 
 def refused(files, minutes):

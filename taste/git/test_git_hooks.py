@@ -13,14 +13,30 @@ TASTE = os.path.dirname(HERE)
 GUARD = os.path.join(TASTE, "hooks", "guard-one-function-file.py")
 HELPER = "export function keyOfRow(row: { id: string }): string {\n  return row.id\n}\n"
 MODULE = "export function a() {\n  return 1\n}\n\nexport function b() {\n  return 2\n}\n"
-# What husky 9 installs as <hooks dir>/_/h: it sources the user's init file, then runs the repository's hook.
+# Husky's own runner, word for word: the `husky` file of the husky 9.1.6 package (MIT, typicode), which husky
+# installs as <hooks dir>/_/h. It sources the user's init file, then runs the repository's hook.
 HUSKY_RUNNER = """#!/usr/bin/env sh
+[ "$HUSKY" = "2" ] && set -x
 n=$(basename "$0")
 s=$(dirname "$(dirname "$0")")/$n
+
 [ ! -f "$s" ] && exit 0
+
+if [ -f "$HOME/.huskyrc" ]; then
+\techo "husky - '~/.huskyrc' is DEPRECATED, please move your code to ~/.config/husky/init.sh"
+fi
 i="${XDG_CONFIG_HOME:-$HOME/.config}/husky/init.sh"
 [ -f "$i" ] && . "$i"
+
+[ "${HUSKY-}" = "0" ] && exit 0
+
+export PATH="node_modules/.bin:$PATH"
 sh -e "$s" "$@"
+c=$?
+
+[ $c != 0 ] && echo "husky - $n script failed (code $c)"
+[ $c = 127 ] && echo "husky - command not found in PATH=$PATH"
+exit $c
 """
 
 
@@ -151,6 +167,15 @@ def main():
         check("push: a merge of the default branch is not judged again",
               first.returncode == 0 and done.returncode == 0 and os.path.exists(os.path.join(plain, "src/already-there.ts")),
               first.stderr + done.stderr)
+
+        # One push of two branches that each add the same path: both versions are judged, not only the first.
+        git(plain, "switch", "-q", "-c", "two-functions", "main")
+        commit(plain, "src/api.ts", MODULE)
+        git(plain, "switch", "-q", "-c", "one-function", "main")
+        sneak(plain, "src/api.ts")
+        done = git(plain, "push", "-q", "origin", "two-functions", "one-function")
+        check("push: two branches add one path, the one-function version is refused",
+              done.returncode != 0 and "api.ts" in done.stderr, done.stderr)
 
         # Concluding a merge that had a conflict stages every file the other branch added. Those are not this
         # commit's: only a file neither side has is judged.
