@@ -21,7 +21,10 @@ otherwise; this folder is where I say otherwise.
 
 `../claude/CLAUDE.md` and `../codex/AGENTS.md` are symlinks to `AGENTS.md`
 here, so there is one file to edit. The Cursor rule needs front matter, so
-`install.sh` writes a copy; re-run it after an edit.
+`install.sh` writes a copy; re-run it after an edit. The copy sits with the
+other user rules in `~/.cursor/rules`. Cursor is reported to read that folder
+only for a workspace under the home folder, which is where my repos are;
+that is not verified either way.
 
 ## Rules for the rules
 
