@@ -24,13 +24,6 @@ FLAG = r"(?:^|\s)(?:--%s|-%s)(?:\s+|=)(\"[^\"]+\"|'[^']+'|\S+)"
 REVIEWED_SOURCE = re.compile(r"\.(?:[cm]?[jt]sx?|py|go|rs)$")
 
 
-def load_guard():
-    spec = importlib.util.spec_from_file_location("one_function_guard", os.path.join(HERE, "guard-one-function-file.py"))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
 def git(repo, *args):
     done = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, errors="replace", timeout=5)
     return done.stdout.strip() if done.returncode == 0 else None
@@ -47,10 +40,13 @@ def branch(command, cwd):
     for m in CD.finditer(command[:PR_CREATE.search(command).start() + 1]):
         directory = os.path.join(directory, os.path.expanduser(m.group(1).strip("\"'")))
     top = git(directory, "rev-parse", "--show-toplevel")
-    head = top and git(top, "rev-parse", "--verify", (flag(command, "head", "H") or "HEAD").split(":")[-1])
+    name = (flag(command, "head", "H") or "HEAD").split(":")[-1]
+    head = top and git(top, "rev-parse", "--verify", name)
     if not head:
         return None
-    base = flag(command, "base", "B")
+    # Without --base, gh opens the pull request against the branch's gh-merge-base setting when it has one.
+    current = git(top, "rev-parse", "--abbrev-ref", name)
+    base = flag(command, "base", "B") or git(top, "config", f"branch.{current}.gh-merge-base")
     default = git(top, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
     for candidate in ([f"origin/{base}", base] if base else [default, "origin/master", "origin/main", "master", "main"]):
         fork = candidate and git(top, "merge-base", head, candidate)
@@ -117,7 +113,9 @@ def check(data):
     if not found:
         return None
     top, head, fork = found
-    guard = load_guard()
+    spec = importlib.util.spec_from_file_location("one_function_guard", os.path.join(HERE, "guard-one-function-file.py"))
+    guard = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(guard)
     added = (git(top, "diff", "--name-only", "--diff-filter=A", fork, head) or "").split("\n")
     tiny = []
     for path in filter(None, added):

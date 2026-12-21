@@ -96,6 +96,15 @@ def main():
         tests = repository(tmp, "tests", {"src/lib.test.ts": TINY})
         check("a branch that adds only tests needs no review", run(create, tests, on), 0)
 
+        # Stacked: without --base, gh uses the branch's gh-merge-base setting, so the parent's files are not judged.
+        stack = repository(tmp, "stack", {"src/key-of.ts": TINY})
+        git(stack, "checkout", "-q", "-b", "child")
+        write(stack, "src/lib.ts", MODULE)
+        git(stack, "commit", "-q", "-m", "child")
+        check("stacked, no setting: the parent's file blocks", run("gh pr create --fill", stack, off), 2)
+        git(stack, "config", "branch.child.gh-merge-base", "feature")
+        check("stacked, gh-merge-base names the parent", run("gh pr create --fill", stack, off), 0)
+
         check("outside a repository passes", run(create, tmp, on), 0)
         p = subprocess.run([sys.executable, HOOK], input="not json", capture_output=True, text=True, env=on)
         check("bad payload passes", p.returncode, 0)
