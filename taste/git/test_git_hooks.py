@@ -177,6 +177,32 @@ def main():
         check("push: two branches add one path, the one-function version is refused",
               done.returncode != 0 and "api.ts" in done.stderr, done.stderr)
 
+        # A pushed file is judged as the commit holds it: a name outside ASCII, a branch that is not checked out
+        # whose file this checkout happens to ignore, and a file my own merge commit added.
+        git(plain, "switch", "-q", "-c", "accent", "main")
+        sneak(plain, "src/café.ts")
+        done = git(plain, "push", "-q", "origin", "accent")
+        check("push: a file name outside ASCII is judged", done.returncode != 0 and "BLOCKED" in done.stderr, done.stderr)
+        git(plain, "switch", "-q", "-c", "elsewhere", "main")
+        sneak(plain, "src/ignored-here.ts")
+        git(plain, "switch", "-q", "main")
+        write(os.path.join(plain, ".gitignore"), "src/ignored-here.ts\n")
+        done = git(plain, "push", "-q", "origin", "elsewhere")
+        check("push: this checkout's ignore rules do not excuse another branch's file",
+              done.returncode != 0 and "ignored-here.ts" in done.stderr, done.stderr)
+        os.remove(os.path.join(plain, ".gitignore"))
+        git(plain, "switch", "-q", "-c", "merged-in", "main")
+        commit(plain, "src/side.ts", MODULE)
+        git(plain, "switch", "-q", "-c", "merger", "main")
+        commit(plain, "src/mine.ts", MODULE)
+        git(plain, "merge", "-q", "--no-ff", "--no-commit", "merged-in")
+        write(os.path.join(plain, "src/made-in-merge.ts"), HELPER)
+        git(plain, "add", "src/made-in-merge.ts")
+        git(plain, "commit", "-q", "--no-verify", "--no-edit")
+        done = git(plain, "push", "-q", "origin", "merger")
+        check("push: a file my merge commit added is judged, the merged branch's files are not",
+              done.returncode != 0 and "made-in-merge.ts" in done.stderr and "side.ts" not in done.stderr, done.stderr)
+
         # Concluding a merge that had a conflict stages every file the other branch added. Those are not this
         # commit's: only a file neither side has is judged.
         git(plain, "switch", "-q", "-c", "left", "main")

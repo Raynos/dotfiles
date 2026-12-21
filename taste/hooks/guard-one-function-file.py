@@ -43,7 +43,7 @@ PRIVATE_FUNCTION = re.compile(r"^(?:async\s+)?function\b\s*\*?\s*([\w$]+)")
 PRIVATE_BINDING = re.compile(r"^(?:const|let|var)\s+([\w$]+)")
 PRIVATE_OTHER = re.compile(r"^(?:abstract\s+)?(?:class|enum|namespace)\s+([\w$]+)")
 CJS_EXPORT = re.compile(r"^(?:module\.exports|exports)(?:\.([\w$]+))?\s*=\s*(.*)$", re.S)
-FUNCTION_START = re.compile(r"^(?:async\s+)?(?:function\b|[\w$]+\s*=>|(?:<[^>]*>\s*)?(\())", re.S)
+FUNCTION_START = re.compile(r"^(?:async\s+)?(?:(function)\b|[\w$]+\s*=>|(?:<[^>]*>\s*)?(\())", re.S)
 ARROW = re.compile(r"\s*(?::[^=]+?)?=>", re.S)
 NEXT_BINDING = re.compile(r"\s*[\w$]+\s*(?::[^=,]+)?=(?![=>])")
 # What a `/` follows when it opens a regular expression and does not divide.
@@ -66,13 +66,18 @@ def initializer(statement):
 
 
 def is_function(value):
-    """True when the value itself is a function. `schema.refine(v => ...)`, `<Options>({ ... })` and
-    `(() => { ... })()` are values: an arrow function's parameter list is followed by `=>`."""
+    """True when the value itself is a function. `schema.refine(v => ...)`, `<Options>({ ... })`,
+    `(() => { ... })()` and `function () { ... }()` are values: an arrow function's parameter list is followed by
+    `=>`, and a function expression ends with its body, not with a call."""
     m = FUNCTION_START.match(value)
-    if not m or m.group(1) is None:
-        return bool(m)
+    if not m:
+        return False
+    if m.group(1):
+        return not re.search(r"\)\s*;?\s*$", value)
+    if m.group(2) is None:
+        return True
     depth = 0
-    for i in range(m.start(1), len(value)):
+    for i in range(m.start(2), len(value)):
         depth += (value[i] in "([{") - (value[i] in ")]}")
         if depth == 0:
             return bool(ARROW.match(value, i + 1))
@@ -164,6 +169,12 @@ def verdict(path, content):
         return None
     functions, exported, exported_names = set(), [], set()
     for s in found:
+        # `export function a() {}; export function b() {}` is two statements and only the first would be read.
+        depth = 0
+        for i, c in enumerate(s):
+            depth += (c in "([{") - (c in ")]}")
+            if c == ";" and depth == 0 and s[i + 1:].strip(" \t\n;"):
+                return None
         if IGNORED.match(s) or REQUIRE.match(s):
             continue
         if REEXPORT.match(s):
@@ -269,7 +280,9 @@ def ignored(path):
 
 
 def git(root, *args):
-    done = subprocess.run(["git", "-C", root, *args], capture_output=True, text=True, errors="replace", timeout=10)
+    # quotepath off: a name outside ASCII comes back as it is, not quoted and escaped.
+    done = subprocess.run(["git", "-c", "core.quotepath=false", "-C", root, *args], capture_output=True, text=True,
+                          errors="replace", timeout=10)
     return done.stdout
 
 
@@ -340,7 +353,8 @@ def created_by_push(remote):
             continue
         tip = refs[1]
         # Commits on any branch of the remote are not new, so the default branch merged into this one is skipped.
-        names = git(root, "log", "--no-merges", "--diff-filter=A", "--name-only", "--format=", "--fixed-strings",
+        # -c: for a merge commit, only a file that none of its parents has counts as added.
+        names = git(root, "log", "-c", "--diff-filter=A", "--name-only", "--format=", "--fixed-strings",
                     "--author=" + email, tip, "--not", f"--remotes={remote}").split("\n")
         for name in names:
             path = os.path.join(root, name)
@@ -349,11 +363,13 @@ def created_by_push(remote):
     return sorted(created)
 
 
-def refused(files, minutes):
+def refused(files, minutes, written=False):
     found = []
     for path, content in files:
         name = verdict(path, content)
-        if name is not None and not allowed(path, minutes) and not ignored(path):
+        # Only a file being written can be scratch that git ignores. A commit or a push holds tracked files, and
+        # the ignore rules of what is checked out say nothing about another branch.
+        if name is not None and not allowed(path, minutes) and not (written and ignored(path)):
             log("blocked", path, name)
             found.append((path, name))
     return found
@@ -389,7 +405,7 @@ def main():
         else:
             data = json.load(sys.stdin)
             cursor = data.get("hook_event_name", "PreToolUse") != "PreToolUse"
-            found = refused(created_by_tool(data), ALLOW_MINUTES)
+            found = refused(created_by_tool(data), ALLOW_MINUTES, written=True)
     except Exception:
         found = []
     if not found:

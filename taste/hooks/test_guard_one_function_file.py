@@ -66,8 +66,11 @@ REGEX_UNSURE = "export function run(s) {\n  if (s) /[{]/.test(s)\n  return 1\n}\
 ASSERTION = "export const options = <Options>({ retries: 3, backoff: () => 100 })\n"
 CALLED = "export const client = (() => {\n  return connect()\n})()\n"
 GENERIC_ARROW = "export const first = <T>(rows: T[]): T => {\n  return rows[0]\n}\n"
-# One declaration, two exports.
+# One declaration, two exports; one line, two statements; a function expression called at once is its result.
 PAIR = "export const first = () => 1,\n  second = () => 2\n"
+ONE_LINE = "export function a() {}; export function b() {}\n"
+INVOKED = "export const client = function () {\n  return { connected: true }\n}()\n"
+FUNCTION_EXPRESSION = "module.exports = function resolve(p) {\n  return String(p)\n}\n"
 
 CASES = [
     ("storage/key-of-row.ts", HELPER, 2),
@@ -88,6 +91,9 @@ CASES = [
     ("options.ts", ASSERTION, 0),
     ("client.ts", CALLED, 0),
     ("pair.ts", PAIR, 0),
+    ("one-line.ts", ONE_LINE, 0),
+    ("invoked.js", INVOKED, 0),
+    ("resolve-expression.js", FUNCTION_EXPRESSION, 2),
     ("schema.ts", SCHEMA, 0),
     ("parser/tuple.js", PARSER, 0),
     ("two.ts", TWO, 0),
