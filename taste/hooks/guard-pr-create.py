@@ -19,7 +19,7 @@ LOG = os.path.expanduser(os.environ.get("PR_GATE_LOG", "~/.local/state/taste/pr-
 STANDARD = os.path.expanduser(os.environ.get("CODE_STANDARD", "~/.config/taste/AGENTS.md"))
 REVIEW_LINES = 300
 PR_CREATE = re.compile(r"(?:^|[\s;&|('\"])gh\s+pr\s+create\b")
-CD = re.compile(r"(?:^|[;&|]\s*)cd\s+(\"[^\"]+\"|'[^']+'|[^\s;&|]+)\s*(?:&&|;)")
+CD = re.compile(r"(?:^|[;&|\n]\s*)cd\s+(\"[^\"]+\"|'[^']+'|[^\s;&|]+)\s*(?:&&|;|\n)")
 HEREDOC = re.compile(r"(<<-?\s*(['\"]?)(\w+)\2[^\n]*)\n.*?\n[ \t]*\3[ \t]*(?=\n|$)", re.S)
 OPERATOR = re.compile(r"[();<>|&]+")
 # Options of `gh pr create` that take a value: the word after one is never an option itself.
@@ -30,7 +30,9 @@ REVIEWED_SOURCE = re.compile(r"\.(?:[cm]?[jt]sx?|py|go|rs)$")
 
 
 def git(repo, *args):
-    done = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, errors="replace", timeout=5)
+    # quotepath off: a name outside ASCII comes back as it is, not quoted and escaped.
+    done = subprocess.run(["git", "-c", "core.quotepath=false", "-C", repo, *args], capture_output=True, text=True,
+                          errors="replace", timeout=5)
     return done.stdout.strip() if done.returncode == 0 else None
 
 

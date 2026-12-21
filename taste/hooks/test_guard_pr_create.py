@@ -69,6 +69,9 @@ def main():
         tiny = repository(tmp, "tiny", {"src/key-of.ts": TINY})
         check("one-function file blocks", run(create, tiny, off), 2)
         check("cd into the repository", run(f"cd {tiny} && {create}", tmp, off), 2)
+        check("cd on the line before", run(f"cd {tiny}\n{create}", tmp, off), 2)
+        accent = repository(tmp, "accent", {"src/café-key.ts": TINY})
+        check("a file name outside ASCII is still judged", run(create, accent, off), 2)
         check("other commands pass", run("gh pr view 12 && git status", tiny, off), 0)
         check("no --base, no remote: local main is the fork", run("gh pr create --fill", tiny, off), 2)
         # Quoted text is one word: a body that names an option does not set it, and a mention is not the call.
