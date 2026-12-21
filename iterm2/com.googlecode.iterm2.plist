@@ -2645,6 +2645,8 @@
 			<integer>2</integer>
 			<key>Shortcut</key>
 			<string></string>
+			<key>Show Rich Tab Content</key>
+			<true/>
 			<key>Silence Bell</key>
 			<false/>
 			<key>Sync Title</key>
@@ -5733,7 +5735,7 @@
 			<key>Disable Window Resizing</key>
 			<true/>
 			<key>Dynamic Profile Filename</key>
-			<string>~/Library/Application Support/iTerm2/DynamicProfiles/Wildshard.json</string>
+			<string>/Users/raynos/Library/Application Support/iTerm2/DynamicProfiles/Wildshard.json</string>
 			<key>Dynamic Profile Parent Name</key>
 			<string>Vibe</string>
 			<key>Flashing Bell</key>
