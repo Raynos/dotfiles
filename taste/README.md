@@ -31,7 +31,10 @@ the moment it is made, in whichever tool made it.
 
 - Rules file: `../claude/CLAUDE.md` and `../codex/AGENTS.md` are symlinks to
   `AGENTS.md` here, so there is one file to edit. The Cursor rule needs front
-  matter, so `install.sh` writes a copy to `~/.cursor/rules/taste.mdc`.
+  matter, so `install.sh` writes a copy to `~/.cursor/rules/taste.mdc`, with
+  the other user rules. Cursor is reported to read that folder only for a
+  workspace under the home folder, which is where my repos are; that is not
+  verified either way.
 - File created: a new JS/TS file of 60 lines or fewer whose only runtime
   export is one function is refused, with the instruction to put the function
   in the module that owns its types or its callers. Tests, configs,
@@ -61,8 +64,10 @@ Git reads hooks from one directory: `core.hooksPath` if set, else
   and stdin.
 - Repos that set their own `core.hooksPath`: the local setting wins, so git
   never reaches `git/dispatch`. Husky does this. Husky's runner sources
-  `~/.config/husky/init.sh` before every hook, and `install.sh` links that to
-  `git/front-run.sh`.
+  `~/.config/husky/init.sh` (under `XDG_CONFIG_HOME` when that is set) before
+  every hook, and `install.sh` links that to `git/front-run.sh`.
+- A hooks path set for the whole machine (`git config --system`) is left in
+  charge: `install.sh` then skips the global one and says so.
 - Not covered: a repo with its own hooks path that is not husky; a husky
   repo for a hook it does not define (husky's runner stops before
   `init.sh` then); and hook names outside the fourteen in `git/hooks/`
@@ -86,7 +91,9 @@ python3 ~/.config/taste/hooks/guard-one-function-file.py --allow <path> \
 allowances are logged to `~/.local/state/taste/`.
 
 Everything fails open: a missing `python3`, a crash, an unreadable file or a
-missing `~/.config/taste` lets the write or the commit through.
+missing `~/.config/taste` lets the write or the commit through. So does a
+file the classifier cannot read with certainty: one whose brackets do not
+balance once comments, strings and regular expressions are set aside.
 
 ## Rules for the rules
 
