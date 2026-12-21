@@ -271,8 +271,19 @@ def created_by_tool(data):
 def created_by_commit():
     """(path, content) for each file the staged commit adds, read from the index."""
     root = git(os.getcwd(), "rev-parse", "--show-toplevel").strip()
-    names = git(root, "diff", "--cached", "--name-only", "--diff-filter=A", "-z").split("\0")
-    paths = [os.path.join(root, name) for name in names if name and SOURCE.search(name)]
+    states = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"]
+    found = git(root, "rev-parse", *[part for state in states for part in ("--git-path", state)]).split("\n")
+    merge, *replays = [os.path.join(root, path) for path in found if path]
+    # A cherry-pick, revert or rebase replays a commit that already exists; the push check judges it if it is mine.
+    if any(os.path.exists(path) for path in replays):
+        return []
+    names = set(git(root, "diff", "--cached", "--name-only", "--diff-filter=A", "-z").split("\0"))
+    # Concluding a merge stages every file the other branch added. Only a file neither side has is new.
+    if os.path.exists(merge):
+        with open(merge) as f:
+            for other in f.read().split():
+                names &= set(git(root, "diff", "--cached", "--name-only", "--diff-filter=A", "-z", other).split("\0"))
+    paths = [os.path.join(root, name) for name in sorted(names) if name and SOURCE.search(name)]
     return [(path, git(root, "show", ":" + os.path.relpath(path, root))) for path in paths if not EXEMPT.search(path)]
 
 

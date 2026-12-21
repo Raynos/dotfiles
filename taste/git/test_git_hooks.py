@@ -152,6 +152,31 @@ def main():
               first.returncode == 0 and done.returncode == 0 and os.path.exists(os.path.join(plain, "src/already-there.ts")),
               first.stderr + done.stderr)
 
+        # Concluding a merge that had a conflict stages every file the other branch added. Those are not this
+        # commit's: only a file neither side has is judged.
+        git(plain, "switch", "-q", "-c", "left", "main")
+        commit(plain, "src/module.ts", MODULE + "export const side = 'left'\n")
+        git(plain, "switch", "-q", "-c", "right", "main")
+        commit(plain, "src/module.ts", MODULE + "export const side = 'right'\n")
+        sneak(plain, "src/from-the-other-branch.ts", "-c", "user.email=someone@example.com")
+        git(plain, "switch", "-q", "left")
+        git(plain, "merge", "-q", "right")
+        write(os.path.join(plain, "src/module.ts"), MODULE + "export const side = 'both'\n")
+        write(os.path.join(plain, "src/new-in-merge.ts"), HELPER)
+        git(plain, "add", "src/module.ts", "src/new-in-merge.ts")
+        done = git(plain, "commit", "-q", "--no-edit")
+        check("merge: a helper file made while resolving is refused, the other branch's is not named",
+              done.returncode != 0 and "new-in-merge.ts" in done.stderr and "from-the-other-branch.ts" not in done.stderr,
+              done.stderr)
+        git(plain, "rm", "-q", "-f", "--cached", "src/new-in-merge.ts")
+        os.remove(os.path.join(plain, "src/new-in-merge.ts"))
+        done = git(plain, "commit", "-q", "--no-edit")
+        check("merge: concluding it with the other branch's helper file goes through",
+              done.returncode == 0 and os.path.exists(os.path.join(plain, "src/from-the-other-branch.ts")), done.stderr)
+        git(plain, "switch", "-q", "-c", "picker", "main")
+        done = git(plain, "cherry-pick", git(plain, "rev-parse", "right").stdout.strip())
+        check("cherry-pick: replaying a commit that adds a helper file goes through", done.returncode == 0, done.stderr)
+
         # A husky repository sets its own core.hooksPath, so git never reaches ./dispatch. Husky's runner sources
         # ~/.config/husky/init.sh, which is front-run.sh.
         husky = os.path.join(tmp, "husky")

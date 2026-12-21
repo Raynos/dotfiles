@@ -38,7 +38,9 @@ the moment it is made, in whichever tool made it.
   framework-routed files, scratch paths and git-ignored paths pass.
 - Commit: the same check on the files a commit adds. It catches what the
   agent hooks cannot see: a file made by a shell command, by a tool without
-  hooks, or by me.
+  hooks, or by me. Concluding a merge judges only a file neither side has,
+  and a cherry-pick, revert or rebase is not judged here: those replay
+  commits that exist.
 - Push: the same check on the files my own commits in the push add. It
   catches a commit made with `--no-verify`. Commits by other authors, and
   commits any branch of the remote already has, are not judged, so merging
