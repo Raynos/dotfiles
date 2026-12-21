@@ -51,7 +51,10 @@ the moment it is made, in whichever tool made it.
   with no branch known here is not judged either.
 - `gh pr create`: the same check on everything the branch adds, plus a
   recorded review against `AGENTS.md` when the branch adds a source file or
-  300 source lines.
+  300 source lines. The command is split the way a shell splits it, so a
+  title, a body or a commit message that mentions the command or one of its
+  options is not taken for either. A call typed in a terminal, or made from
+  inside a script file, is not seen.
 
 ## How the git layer gets in front of a repo's own hooks
 

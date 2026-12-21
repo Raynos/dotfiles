@@ -71,6 +71,17 @@ def main():
         check("cd into the repository", run(f"cd {tiny} && {create}", tmp, off), 2)
         check("other commands pass", run("gh pr view 12 && git status", tiny, off), 0)
         check("no --base, no remote: local main is the fork", run("gh pr create --fill", tiny, off), 2)
+        # Quoted text is one word: a body that names an option does not set it, and a mention is not the call.
+        check("a body that mentions --head does not choose the branch",
+              run("gh pr create --base main --title x --body 'Documents --head selection behavior'", tiny, off), 2)
+        check("nor does a heredoc body", run(
+            "gh pr create --base main --title x --body \"$(cat <<'EOF'\nIt said \"use --head other\" and don't\nEOF\n)\"",
+            tiny, off), 2)
+        check("a title that starts like an option is a title",
+              run("gh pr create --base main --title '--head=other is ignored' --body y", tiny, off), 2)
+        check("inside bash -c it is still the call", run("bash -lc 'gh pr create --base main --fill'", tiny, off), 2)
+        check("a commit message that mentions it opens nothing",
+              run("git commit -m 'explain gh pr create --base main'", tiny, off), 0)
         subprocess.run([sys.executable, ALLOW, "--allow", os.path.join(tiny, "src/key-of.ts"),
                         "lib.ts is generated from the schema; nothing else can hold it"], capture_output=True, env=off)
         check("an --allow record lets the file through", run(create, tiny, off), 0)

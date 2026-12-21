@@ -4,23 +4,28 @@ or adds source without a recorded review against ../AGENTS.md. It is the last ch
 the diff, and it sees files however they were made (a write, a shell command, a move, another tool).
 
 Runs as a shell hook in three agents: Claude Code and Codex (PreToolUse Bash; refused with exit 2 + stderr) and
-Cursor (beforeShellExecution; refused with a JSON permission on stdout). A `gh pr create` typed in a terminal is
-not checked.
+Cursor (beforeShellExecution; refused with a JSON permission on stdout). A `gh pr create` typed in a terminal, or
+run from inside a script file, is not checked.
 
 The structure check judges each file the branch adds with guard-one-function-file.py; its --allow record lets a
 file through. The review check applies when STANDARD exists and the branch adds a source file or REVIEW_LINES source
 lines; `--reviewed "<what it found, what changed>"` or `--skip-review "<why>"`, run in the repository, records it
 for the commits on the branch. Every refusal and record is appended to LOG. Fails open on anything it does not
 understand."""
-import importlib.util, json, os, re, subprocess, sys, time
+import importlib.util, json, os, re, shlex, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOG = os.path.expanduser(os.environ.get("PR_GATE_LOG", "~/.local/state/taste/pr-gate.log"))
 STANDARD = os.path.expanduser(os.environ.get("CODE_STANDARD", "~/.config/taste/AGENTS.md"))
 REVIEW_LINES = 300
-PR_CREATE = re.compile(r"(?:^|[\s;&|(])gh\s+pr\s+create\b")
+PR_CREATE = re.compile(r"(?:^|[\s;&|('\"])gh\s+pr\s+create\b")
 CD = re.compile(r"(?:^|[;&|]\s*)cd\s+(\"[^\"]+\"|'[^']+'|[^\s;&|]+)\s*(?:&&|;)")
-FLAG = r"(?:^|\s)(?:--%s|-%s)(?:\s+|=)(\"[^\"]+\"|'[^']+'|\S+)"
+HEREDOC = re.compile(r"(<<-?\s*(['\"]?)(\w+)\2[^\n]*)\n.*?\n[ \t]*\3[ \t]*(?=\n|$)", re.S)
+OPERATOR = re.compile(r"[();<>|&]+")
+# Options of `gh pr create` that take a value: the word after one is never an option itself.
+TAKES_VALUE = {"-a", "--assignee", "--attach", "-B", "--base", "-b", "--body", "-F", "--body-file", "-H", "--head",
+               "-l", "--label", "-m", "--milestone", "-p", "--project", "--recover", "-r", "--reviewer", "-R", "--repo",
+               "-T", "--template", "-t", "--title"}
 REVIEWED_SOURCE = re.compile(r"\.(?:[cm]?[jt]sx?|py|go|rs)$")
 
 
@@ -29,24 +34,50 @@ def git(repo, *args):
     return done.stdout.strip() if done.returncode == 0 else None
 
 
-def flag(command, long, short):
-    m = re.search(FLAG % (long, short), command)
-    return m.group(1).strip("\"'") if m else None
+def words(command):
+    """The command split the way a shell splits it, heredoc bodies left out. Quoted text is one word, so a title, a
+    body or a commit message that mentions `gh pr create --head x` is neither the call nor an option of it."""
+    lexer = shlex.shlex(HEREDOC.sub(r"\1", command), posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    return list(lexer)
+
+
+def option(args, long, short):
+    """The value given to an option of `gh pr create`, or None."""
+    i = 0
+    while i < len(args):
+        if args[i] in (f"--{long}", f"-{short}"):
+            return args[i + 1] if i + 1 < len(args) else None
+        if args[i].startswith(f"--{long}="):
+            return args[i].split("=", 1)[1]
+        i += 2 if args[i] in TAKES_VALUE else 1
+    return None
 
 
 def branch(command, cwd):
-    """(top level, head commit, fork point) of the pull request the command would open, or None."""
+    """(top level, head commit, fork point) of the pull request the command would open, or None when it opens none."""
+    found = words(command)
+    # `bash -c '...'` and `eval '...'` run their one word as a command.
+    for i, word in enumerate(found):
+        if i and re.fullmatch(r"-\w*c|eval", found[i - 1]) and PR_CREATE.search(word):
+            found = words(word)
+            break
+    start = next((i + 3 for i in range(len(found)) if found[i:i + 3] == ["gh", "pr", "create"]), None)
+    if start is None:
+        return None
+    args = found[start:]
+    args = args[:next((i for i, word in enumerate(args) if OPERATOR.fullmatch(word)), len(args))]
     directory = cwd
     for m in CD.finditer(command[:PR_CREATE.search(command).start() + 1]):
         directory = os.path.join(directory, os.path.expanduser(m.group(1).strip("\"'")))
     top = git(directory, "rev-parse", "--show-toplevel")
-    name = (flag(command, "head", "H") or "HEAD").split(":")[-1]
+    name = (option(args, "head", "H") or "HEAD").split(":")[-1]
     head = top and git(top, "rev-parse", "--verify", name)
     if not head:
         return None
     # Without --base, gh opens the pull request against the branch's gh-merge-base setting when it has one.
     current = git(top, "rev-parse", "--abbrev-ref", name)
-    base = flag(command, "base", "B") or git(top, "config", f"branch.{current}.gh-merge-base")
+    base = option(args, "base", "B") or git(top, "config", f"branch.{current}.gh-merge-base")
     default = git(top, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
     for candidate in ([f"origin/{base}", base] if base else [default, "origin/master", "origin/main", "master", "main"]):
         fork = candidate and git(top, "merge-base", head, candidate)
