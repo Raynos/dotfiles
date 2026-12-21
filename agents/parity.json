@@ -3,7 +3,6 @@
     "skills:blow-by-blow": "turns Claude Code session transcripts into a PDF; it reads Claude's own session files",
     "skills:whatsapp-local-data": "lives in the house repo and is linked into ~/.claude/skills by hand; link it into ~/.agents/skills when Codex needs it",
     "hooks:PermissionRequest .claude/hooks/auto-deny.sh": "Codex runs approval_policy never, so no permission dialog ever opens to deny",
-    "hooks:PreToolUse .claude/hooks/guard-one-function-file.py": "judges Claude's Write payload (file_path and content); Codex writes through apply_patch, which the guard does not parse yet",
     "hooks:UserPromptSubmit .claude/session-label-remind.sh": "the status-line label reminder; Codex has no status line",
     "hooks:SessionStart .claude/hooks/herdr-session-label.sh": "labels the hc terminal with the Claude session for bin/herdr-resume; Codex resumes differently and is not covered yet",
     "hooks:SessionEnd .claude/hooks/herdr-session-label.sh": "labels the hc terminal with the Claude session for bin/herdr-resume; Codex resumes differently and is not covered yet",

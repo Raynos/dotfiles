@@ -72,21 +72,6 @@
             "type": "command",
             "command": "bash \"$HOME/.claude/hooks/yield-to-ui.sh\"",
             "timeout": 5
-          },
-          {
-            "type": "command",
-            "command": "python3 \"$HOME/.claude/hooks/guard-pr-create.py\"",
-            "timeout": 20
-          }
-        ]
-      },
-      {
-        "matcher": "Write",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 \"$HOME/.claude/hooks/guard-one-function-file.py\"",
-            "timeout": 5
           }
         ]
       }
