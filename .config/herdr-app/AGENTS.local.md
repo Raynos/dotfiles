@@ -76,6 +76,15 @@ pane does nothing. Mod panes in the tab stay behind.
 ## Agents
 
 - Codex runs as `codex --no-daemon` (a shared daemon breaks hc identity).
+  Started as plain `codex`, its commands run in the daemon, which carries
+  the `HC_TERMINAL_ID` of whichever terminal first started it: helpers it
+  starts name that terminal (often the shell beside it) as parent.
+  `session-agents` counts a helper whose parent runs no agent as the child
+  of the one Codex in that terminal's tab, so it still trees.
+- `session-agents` puts a header per machine over its sections once the
+  agents shown run on more than one. `space-folders` drops a remote
+  machine's header while it has no space and no folder in the session; the
+  New folder dialog's Where dropdown still reaches it.
 - The old Herdr TUI (`herdr`) is retired; don't use it.
 
 ## Resuming Claude after a reboot

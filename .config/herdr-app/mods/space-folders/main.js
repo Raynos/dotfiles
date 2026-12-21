@@ -628,8 +628,38 @@ export default class Spaces extends View {
       }));
   }
 
+  // LOCAL CHANGE (dotfiles): a new folder's Where, a dropdown of this computer
+  // and every reachable machine, so one with no header (see grouped) can get a
+  // folder. Only for a new folder, and only once there's another machine.
+  whereField(t) {
+    const { machine, fresh } = this.editing;
+    if (!fresh) return null;
+    const names = [null, ...machines().filter((m) => m.name && m.layout !== "unavailable").map((m) => m.name)];
+    if (machine && !names.includes(machine)) names.push(machine);
+    if (names.length < 2) return null;
+    const look = (m) => h_flex().gap(8).items_center().min_w(0)
+      .child(svg(`mods/workspace-chrome/${m ? "server" : "monitor"}.svg`).size(13).flex_none().text_color(t.muted))
+      .child(div().truncate().child(m ?? "This computer"));
+    const trigger = h_flex().id("folder-where").h(34).px(10).gap(8).items_center().rounded(8).border_1().border_color(t.input).bg(t.background)
+      .text_size(13).cursor_pointer().hover((s) => s.border_color(t.muted))
+      .on_click((_e, cx) => { this.whereOpen = !this.whereOpen; cx.notify(); })
+      .child(div().flex_1().min_w(0).child(look(machine)))
+      .child(svg(`mods/workspace-chrome/chevron-${this.whereOpen ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.dim));
+    const options = v_flex().p(4).gap(2).rounded(8).border_1().border_color(t.input).bg(t.raised).text_size(13)
+      .children(names.map((m) => h_flex().id(`folder-where-${m ?? "local"}`).h(30).px(8).gap(8).items_center().rounded(6)
+        .cursor_pointer().hover((s) => s.bg(t.hover))
+        .on_click((_e, cx) => { this.editing.machine = m; this.whereOpen = false; cx.notify(); })
+        .child(div().flex_1().min_w(0).child(look(m)))
+        .when(m === machine, (el) => el.child(svg("mods/workspace-chrome/check.svg").size(13).flex_none()))));
+    return v_flex().gap(6)
+      .child(div().text_size(12).font_medium().text_color(t.muted).child("Where"))
+      .child(trigger)
+      .when(Boolean(this.whereOpen), (el) => el.child(options));
+  }
+
   editView(t) {
     const { machine, overlay } = this.editing;
+    const where = this.whereField(t);
     const button = (key, label, primary, action) => h_flex().id(key).h(32).px(14).flex_none().items_center().rounded(8).border_1()
       .border_color(primary ? t.solid : t.input).bg(primary ? t.solid : t.raised).text_color(primary ? t.solid_foreground : t.foreground)
       .text_size(12.5).font_medium().cursor_pointer().hover((s) => s.opacity(0.88)).on_click(action).child(label);
@@ -642,7 +672,8 @@ export default class Spaces extends View {
       .when(Boolean(hint), (el) => el.child(div().text_size(11.5).text_color(t.dim).child(hint)));
     return v_flex().id("folder-edit").w_full().p(20).gap(16).bg(t.popover).text_color(t.foreground)
       .on_key_down((e, cx) => { if (e.key === "escape") { closeOverlay(overlay); cx.stop_propagation(); } })
-      .child(div().text_size(15).font_semibold().child("Edit folder"))
+      .child(div().text_size(15).font_semibold().child(this.editing.fresh ? "New folder" : "Edit folder"))
+      .when(Boolean(where), (el) => el.child(where))
       .child(field("Name", this.name, null))
       .child(field("Start new spaces in", this.path, "Its + and New space here open a space there.",
         machine ? null : button("folder-choose", "Choose…", false, (_e, cx) => this.choose(cx))))
@@ -736,7 +767,11 @@ export default class Spaces extends View {
       return { m, rows: mine, folder: machineFolder(m, mine, ps) };
     });
     const housed = guests.filter((g) => g.folder);
-    const loose = guests.filter((g) => !g.folder);
+    // LOCAL CHANGE (dotfiles): a machine with no space and no folder in this
+    // session gets no header. The New folder dialog's Where still reaches it.
+    const x = sessions();
+    const keeps = (g) => g.rows.length || folders(g.m).list.some((f) => !x?.active || f.session === x.active);
+    const loose = guests.filter((g) => !g.folder && keeps(g));
     const local = rows.filter((r) => !r.w.machine);
     if (!loose.length) {
       return this.machineLoading(null) && !local.length && !housed.length ? [this.loadingRow(null, t, collapsed)] : this.foldered(local, null, t, collapsed, { guests: housed, seen });
