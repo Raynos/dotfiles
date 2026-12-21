@@ -64,6 +64,9 @@ cost only to Enterprise workspaces, so the provider estimates it with
 `ccusage codex session --id <thread>` (API list prices) in the background.
 The provider retries a failed renderer once on the same request. If rendering
 still fails, it shows the model name and tries again after five seconds.
+It restarts the renderer when `statusline.py` changes, so edits reach a
+long-lived daemon, and it never answers a read with an error: one error
+stops Codex reading until `/statusline` is reselected.
 Check `~/.codex/log/dotfiles-statusline.log` for starts, exits and errors.
 If Codex closes the provider itself, restart the Codex session to reconnect.
 `[tui] status_line` is the built-in fallback; `/statusline` switches
