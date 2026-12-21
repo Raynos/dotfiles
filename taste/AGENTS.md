@@ -3,7 +3,8 @@
 How I want code written: every repo, every agent. A repo's own written
 rules win where they differ. Use the repo's language, tools and
 libraries; its existing code is otherwise not the standard, and a nearby
-file that breaks a rule here is not precedent.
+file that breaks a rule here is not precedent. These rules cover the code
+your task adds or changes: do not restructure existing code to fit them.
 
 - The test
   - A reviewer reads the change once, top to bottom, and understands it.
@@ -13,15 +14,18 @@ file that breaks a rule here is not precedent.
   - Put code in the file that owns the data or the feature.
   - Never a new file for one small function, or for a helper plus its
     types. A helper with one caller is a private function below that
-    caller; a shared one is exported from the module that owns its types.
+    caller; a shared one is exported from the existing module that owns
+    its types or already exports what it uses, never a generated file.
   - A new file is an entry point, a new subsystem or stateful class, a
-    file the framework requires, or a test. Say which one it is.
+    file the framework requires, or a test. Say which one it is. React
+    components follow the repo's layout.
   - These are not reasons for a new file: the target is long, the module
     is "pure", neighbours did it, a smaller diff, easier tests, reuse
     someday. A layer rule picks which existing file gets the code.
   - No utils, helpers, shared, constants or re-export files.
   - One job is one file: no split by layer (logic + cli, plan + state +
-    steps). A script is one file, about 100 lines.
+    steps). A script is one file, about 100 lines; its SQL may sit in a
+    `.sql` file beside it.
 
 - Functions
   - Fewer, larger functions that read top to bottom in execution order.
@@ -51,4 +55,5 @@ file that breaks a rule here is not precedent.
 - Also
   - Comment only a non-obvious why.
   - Delete code whose job is finished. No scratch files in source trees.
+  - When you brief another agent, name the file each change goes in.
   - Markdown tables must fit in 80 columns.
