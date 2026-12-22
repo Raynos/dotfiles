@@ -8,9 +8,8 @@
 [[ $- == *i* ]] || return 0
 
 
-# Core dumps capped at 1 GB (Jake, 2026-11-22). bash counts -c in 1 KiB blocks. macOS skips the dump entirely when
-# the process's VM map exceeds the limit, so node / V8 (tens of GB mapped) no longer dumps; small native tools still do.
-ulimit -c 1048576
+# Core dumps off, to save disk space (Jake, 2026-12-22): a single dump had taken 148 GB in /cores.
+ulimit -c 0
 
 
 # Load the shell dotfiles, and then some:
