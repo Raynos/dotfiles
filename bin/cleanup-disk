@@ -7,20 +7,27 @@
 #   - build-mirror slots (<repo>/tmp/build-mirror/<slot>) idle for --days (default 7) and not locked;
 #     the next build re-syncs them
 #   - wildshard preview builds in <repo>/tmp/serve that no registered server uses
+#   - big entries (100 MB or more) in <repo>/tmp and <repo>/.worktrees/*/tmp with nothing written for
+#     --tmp-days (default 14), that no process has open and no launchd job or dev server names.
+#     Entries with a git checkout, notes or patches are only listed ("look first"), never deleted.
 #   - Node's compile cache in $TMPDIR (node-compile-cache)
+#   - crash dumps in /cores are only listed ("look first")
 #
 #     cleanup-disk              # list
 #     cleanup-disk --yes        # delete
-#     cleanup-disk --days 2 --yes
+#     cleanup-disk --days 2 --tmp-days 7 --yes
+#
+# disk/install.sh runs the listing weekly on the Mac mini, into ~/Library/Logs/cleanup-disk.log.
 
 set -uo pipefail
 PROJECTS="${PROJECTS_DIR:-$HOME/projects}"
-days=7; yes=0
+days=7; tmpdays=14; yes=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --yes) yes=1; shift;;
     --days) days="$2"; shift 2;;
-    *) echo "usage: cleanup-disk [--days N] [--yes]" >&2; exit 64;;
+    --tmp-days) tmpdays="$2"; shift 2;;
+    *) echo "usage: cleanup-disk [--days N] [--tmp-days N] [--yes]" >&2; exit 64;;
   esac
 done
 drop() {  # drop <path> <why>
@@ -28,34 +35,85 @@ drop() {  # drop <path> <why>
   [ $yes -eq 1 ] && rm -rf -- "$1"
   return 0
 }
+look() {  # look <path> <why>: listed for a human, never deleted
+  printf 'look first   %8s  %s  (%s)\n' "$(du -sh "$1" 2>/dev/null | cut -f1)" "$1" "$2"
+}
+
+# Every repo, down to ~/projects/games/wildshard/engine. Their tmp folders and worktrees are not repos of their own.
+repos=()
+while read -r g; do repos+=("${g%/.git}"); done < <(
+  find "$PROJECTS" -maxdepth 4 \( -name node_modules -o -name tmp -o -name .worktrees \) -prune \
+    -o -name .git -type d -print -prune 2>/dev/null | sort)
+[ ${#repos[@]} -gt 0 ] || { echo "no git repos under $PROJECTS" >&2; exit 1; }
 
 echo "== Dead worktree registrations =="
-find "$PROJECTS" -maxdepth 3 -name .git -type d -prune 2>/dev/null | while read -r g; do
-  r="${g%/.git}"
+for r in "${repos[@]}"; do
   dead=$(git -C "$r" worktree list --porcelain 2>/dev/null | grep -c '^prunable')
   [ "$dead" -gt 0 ] || continue
-  echo "  ${r#$PROJECTS/}: $dead dead"
+  echo "  ${r#"$PROJECTS"/}: $dead dead"
   [ $yes -eq 1 ] && git -C "$r" worktree prune
 done
 
 echo "== Idle build-mirror slots (> $days days) =="
 cutoff=$(( $(date +%s) - days * 86400 ))
-for s in "$PROJECTS"/*/tmp/build-mirror/*/ "$PROJECTS"/*/*/tmp/build-mirror/*/; do
-  s="${s%/}"; [ -d "$s/tree" ] || continue
-  [ -d "$s.lock" ] && continue
-  [ "$(stat -f %m "$s/HEAD" 2>/dev/null || echo 0)" -lt "$cutoff" ] && drop "$s" "idle slot"
+for r in "${repos[@]}"; do
+  for s in "$r"/tmp/build-mirror/*/; do
+    s="${s%/}"; [ -d "$s/tree" ] || continue
+    [ -d "$s.lock" ] && continue
+    [ "$(stat -f %m "$s/HEAD" 2>/dev/null || echo 0)" -lt "$cutoff" ] && drop "$s" "idle slot"
+  done
 done
 
 echo "== Preview builds nothing serves =="
 reg="${SERVE_REG_DIR:-$HOME/.dev-servers}"
-for d in "$PROJECTS"/*/tmp/serve/*/ "$PROJECTS"/*/*/tmp/serve/*/; do
-  d="${d%/}"; [ -d "$d" ] || continue
-  grep -qs " $d " "$reg"/* && continue
-  pgrep -f "$d" >/dev/null 2>&1 && continue
-  drop "$d" "no registered preview"
+for r in "${repos[@]}"; do
+  for d in "$r"/tmp/serve/*/; do
+    d="${d%/}"; [ -d "$d" ] || continue
+    grep -qs " $d " "$reg"/* && continue
+    pgrep -f "$d" >/dev/null 2>&1 && continue
+    drop "$d" "no registered preview"
+  done
 done
+
+echo "== Stale project tmp (100 MB or more, idle > $tmpdays days) =="
+tmpcutoff=$(( $(date +%s) - tmpdays * 86400 ))
+opened="$(lsof -n -w -u "$(id -u)" 2>/dev/null)"
+stale() {  # stale <repo or worktree>
+  local top="$1" e newest
+  [ -d "$top/tmp" ] && [ ! -L "$top/tmp" ] || return 0
+  for e in "$top"/tmp/* "$top"/tmp/.[!.]*; do
+    [ -e "$e" ] && [ ! -L "$e" ] || continue
+    case "${e##*/}" in build-mirror|serve) continue;; esac
+    [ "$(du -skx "$e" 2>/dev/null | cut -f1)" -ge 102400 ] || continue
+    newest=$(find "$e" -xdev -exec stat -f %m {} + 2>/dev/null | sort -n | tail -1)
+    [ -n "$newest" ] && [ "$newest" -lt "$tmpcutoff" ] || continue
+    grep -qF -- "$e" <<<"$opened" && continue
+    grep -qsF -- "$e" "$HOME"/Library/LaunchAgents/*.plist "$reg"/* && continue
+    pgrep -f -- "$e" >/dev/null 2>&1 && continue
+    if ! git -C "$top" check-ignore -q -- "$e" 2>/dev/null; then
+      look "$e" "not git-ignored"
+    elif [ -n "$(find "$e" -maxdepth 4 -name .git -print -quit 2>/dev/null)" ]; then
+      look "$e" "has a git checkout"
+    elif [ -n "$(find "$e" -maxdepth 2 -type f \( -name '*.md' -o -name '*.patch' -o -name '*.diff' -o -name '*.bundle' \) -print -quit 2>/dev/null)" ]; then
+      look "$e" "has notes or patches"
+    else
+      drop "$e" "idle since $(date -r "$newest" +%Y-%m-%d)"
+    fi
+  done
+}
+if [ -z "$opened" ]; then
+  echo "  skipped: lsof listed no open files, so nothing can be called unused"
+else
+  for r in "${repos[@]}"; do
+    stale "$r"
+    for w in "$r"/.worktrees/*/; do [ -d "$w" ] && stale "${w%/}"; done
+  done
+fi
 
 echo "== Node compile cache =="
 [ -d "${TMPDIR%/}/node-compile-cache" ] && drop "${TMPDIR%/}/node-compile-cache" "rebuilt on demand"
+
+echo "== Crash dumps =="
+for c in /cores/core.*; do [ -e "$c" ] && look "$c" "crash dump"; done
 
 [ $yes -eq 1 ] || echo "Run with --yes to delete."

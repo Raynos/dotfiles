@@ -31,7 +31,11 @@ also works; it finishes.
     audit-disk temp      # before a restart: boot-purge file count (warning at 500,000)
     audit-disk           # who is using the SSD: repos, .git, ./tmp, mirror slots, agent state
     cleanup-temp         # stale /tmp + $TMPDIR entries (dry run; --yes deletes)
-    cleanup-disk         # dead worktrees, idle mirror slots, orphaned previews (dry run; --yes)
+    cleanup-disk         # dead worktrees, idle mirror slots, orphaned previews, stale repo tmp (dry run; --yes)
+
+On the Mac mini, `disk/install.sh` schedules the `cleanup-disk` listing for
+Sundays at 09:00. It deletes nothing; the latest list is in
+`~/Library/Logs/cleanup-disk.log`.
 
 ## Rules for the game repos (in each repo's AGENTS.md)
 
