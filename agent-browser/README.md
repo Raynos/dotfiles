@@ -36,9 +36,9 @@ the flags (`--disable-frame-rate-limit`, `--disable-gpu-vsync`, Chrome for
 Testing and Playwright's headless shell; measured 2026-12-03). For a 120 fps
 check, measure the frame's cost instead: 8.3 ms or less fits 120.
 
-The skill was fetched from `vercel-labs/agent-browser`, tag `v0.37.1`, commit
-`72007a6788d863611b23bed0b59d0d659c638d8e`, path `skills/agent-browser`, using
-the Codex skill installer. Its discovery stub loads current instructions from
+The skill was fetched from `vercel-labs/agent-browser`, tag `v0.45.0`, commit
+`f0a98351ec920bd826b22c98dacf8414f04b9832`, path `skills/agent-browser`, and is
+an unedited copy. Its discovery stub loads current instructions from
 `agent-browser skills get core`. Upstream license: Apache-2.0 (see `LICENSE`).
 Update the version pin, refresh the upstream skill if needed, and rerun the
 installer. Never add browser profiles, auth state, sockets, caches or recordings
