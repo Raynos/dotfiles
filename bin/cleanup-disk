@@ -21,6 +21,7 @@
 
 set -uo pipefail
 PROJECTS="${PROJECTS_DIR:-$HOME/projects}"
+TMPDIR="${TMPDIR:-$(getconf DARWIN_USER_TEMP_DIR)}"
 days=7; tmpdays=14; yes=0
 while [ $# -gt 0 ]; do
   case "$1" in

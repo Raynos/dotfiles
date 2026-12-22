@@ -55,6 +55,11 @@ if cmp -s "$TMP" "$PLIST" && launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>
 else
   launchctl bootout "gui/$(id -u)/$LABEL" >/dev/null 2>&1 || true
   mv "$TMP" "$PLIST"
-  launchctl bootstrap "gui/$(id -u)" "$PLIST"
-  echo "load  launchd $LABEL"
+  if launchctl print "gui/$(id -u)" >/dev/null 2>&1; then
+    launchctl bootstrap "gui/$(id -u)" "$PLIST"
+    echo "load  launchd $LABEL"
+  else
+    # Over SSH with nobody logged in at the screen there is no gui domain; launchd loads the file at login.
+    echo "wait  launchd $LABEL: loads when you next log in at the screen"
+  fi
 fi
