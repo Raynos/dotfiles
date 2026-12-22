@@ -42,6 +42,19 @@ const GOAL = "goal";
 // section at the bottom instead of Needs you, and never ranks as urgent.
 const machineOf = (address) => (address?.includes("/") ? address.split("/")[0] : null);
 
+// LOCAL CHANGE (dotfiles): when the agents shown run on more than one machine,
+// each machine gets a header (This computer first, then as machines() lists
+// them) with its own sections or spaces under it. It folds like a section.
+// Pinned agents stay on top, outside any machine; their rows name the machine.
+const machineKey = (a) => machineOf(a.address) ?? "";
+
+// LOCAL CHANGE (dotfiles): Codex started without --no-daemon runs its commands
+// in a shared daemon, which carries the hc identity of the terminal that first
+// started it, often the shell beside it. Its helpers then name that terminal as
+// parent, not the Codex, and never tree under it. A helper whose parent runs no
+// agent counts as the child of the one Codex in that terminal's tab.
+const isCodex = (a) => (a.app ?? a.program?.key) === "codex";
+
 // LOCAL CHANGE (dotfiles): the panel's text is this much bigger than Herdr's own
 // sizes (the sort menu keeps its own). Same knob in space-folders.
 const FONT = 1.2;
@@ -248,7 +261,7 @@ export default class Agents extends View {
 
   // Live sub-agents of `addr`, depth first, each with the tree lines in front of it.
   tree(all, addr, lead = []) {
-    const kids = all.filter((k) => k.parent === addr && k.state === "live");
+    const kids = all.filter((k) => (this.parentOf?.(k) ?? k.parent) === addr && k.state === "live");
     return kids.flatMap((k, i) => {
       const last = i === kids.length - 1;
       return [
@@ -281,6 +294,7 @@ export default class Agents extends View {
         .when(l === "└" || l === "├", el => el.border_b(1.5).rounded_bl(6))))
       .when(Boolean(pic), el => el.child(div().mr(8).child(pic)))
       .child(div().flex_1().truncate().text_color(on ? t.foreground : t.muted).child(k.name || k.template || k.program?.name || k.address))
+      .when(Boolean(machineOf(k.address)), (el) => el.child(div().mr(6).flex_none().text_size(fs(10)).text_color(t.dim).child(machineOf(k.address))))
       .child(this.status(t, { status: st }, compact));
   }
 
@@ -309,7 +323,12 @@ export default class Agents extends View {
     let list = every.filter((a) => everyone || inSession(a.space));
     this.listed = new Map(list.map((a) => [a.address, a.status]));
     const all = terminals();
-    const longs = new Set(all.filter(isLong).map((t) => t.address));
+    const agentAt = new Set(every.map((a) => a.address));
+    const codexIn = new Map();
+    for (const a of every) if (isCodex(a) && a.tab) codexIn.set(a.tab, codexIn.has(a.tab) ? null : a.address);
+    const tabOfTerminal = new Map(all.map((k) => [k.address, k.labels?.["herdr.tab"]]));
+    this.parentOf = (k) => (!k.parent || agentAt.has(k.parent) ? k.parent : codexIn.get(tabOfTerminal.get(k.parent)) ?? k.parent);
+    const longs =new Set(all.filter(isLong).map((t) => t.address));
     const nLong = every.filter((a) => longs.has(a.address)).length;
     const nTask = every.length - nLong;
     this.migratePins(all);
@@ -333,6 +352,10 @@ export default class Agents extends View {
     if (byPriority) list = [...list].sort((x, y) => off(x) - off(y) || bot(x) - bot(y) || rankOf(y) - rankOf(x) || this.since(y) - this.since(x) || y.seq - x.seq);
     const pinned = list.filter((a) => a.pinned);
     const rest = list.filter((a) => !a.pinned);
+    const machineRank = new Map([["", -1], ...machines().map((m, i) => [m.name ?? "", i])]);
+    const byMachine = new Set(rest.map(machineKey)).size > 1;
+    // Stable: inside a machine the order above (priority, or space) stays.
+    if (byMachine) rest.sort((x, y) => (machineRank.get(machineKey(x)) ?? 1e6) - (machineRank.get(machineKey(y)) ?? 1e6));
     list = [...pinned, ...rest];
     setAgentOrder(list.map((a) => a.address));
 
@@ -479,7 +502,7 @@ export default class Agents extends View {
         .child(h_flex().flex_1().min_w(0).gap(5).items_center()
           .child(div().min_w(0).max_w(full && more ? 120 : 200).truncate().text_color(idle ? t.muted : t.foreground).child(name))
           .when(full && Boolean(more), el => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`\u00b7 ${more}`))))
-        .when(Boolean(machine), el => el.child(div().text_size(fs(10)).text_color(t.dim).child(machine)))
+        .when(Boolean(machine) && (!byMachine || isPinned), el => el.child(div().text_size(fs(10)).text_color(t.dim).child(machine)))
         .when(subs.length > 0, el => el.child(fold(a, subs)))
         .when(this.hovered !== a.address && long, el => el.child(div().flex_none().text_size(fs(12)).text_color(t.accent).child("\u221e")))
         .when(this.hovered === a.address, el => el.child(lifetime).child(pin))
@@ -490,19 +513,27 @@ export default class Agents extends View {
     // Groups in list order: spaces (grouped) or priority sections. Agents of a
     // space are next to each other in agents(), so neighbours make a group.
     const groups = pinned.length ? [{ id: "pinned", label: "Pinned", status: null, members: pinned }] : [];
+    let host = null;
     for (const a of rest) {
       const r = rankOf(a) || RANK.idle;
+      // A new machine: its header, and the sections after it are its own.
+      if (byMachine && host?.key !== machineKey(a)) {
+        host = { id: `m-${machineKey(a) || "local"}`, key: machineKey(a), machine: true, members: [] };
+        groups.push(host);
+      }
+      host?.members.push(a);
+      const pre = host ? `${host.id}:` : "";
       if (byPriority && off(a)) {
-        if (groups.at(-1)?.id === "sec-offline") groups.at(-1).members.push(a);
-        else groups.push({ id: "sec-offline", label: "Offline", status: null, color: t.dim, members: [a] });
+        if (groups.at(-1)?.id === `${pre}sec-offline`) groups.at(-1).members.push(a);
+        else groups.push({ id: `${pre}sec-offline`, label: "Offline", status: null, color: t.dim, members: [a] });
         continue;
       }
       if (byPriority && bot(a)) {
-        if (groups.at(-1)?.id === "sec-bots") groups.at(-1).members.push(a);
-        else groups.push({ id: "sec-bots", label: "Bots", status: null, color: t.accent, members: [a] });
+        if (groups.at(-1)?.id === `${pre}sec-bots`) groups.at(-1).members.push(a);
+        else groups.push({ id: `${pre}sec-bots`, label: "Bots", status: null, color: t.accent, members: [a] });
         continue;
       }
-      const id = byPriority ? `sec-${r}` : `sp-${a.space}`;
+      const id = `${pre}${byPriority ? `sec-${r}` : `sp-${a.space}`}`;
       if (groups.at(-1)?.id === id) groups.at(-1).members.push(a);
       else groups.push({ id, label: byPriority ? SECTION[r] : a.space_name || "", status: byPriority ? SECTION_STATUS[r] : null, members: [a] });
     }
@@ -534,9 +565,52 @@ export default class Agents extends View {
           .when(!byPriority && top && top !== "idle", (el) => el.child(this.status(t, { status: top }, true)))
           .child(svg("mods/workspace-chrome/chevron-right.svg").size(11).flex_none().text_color(t.dim)));
     };
+    // A machine's header: its icon and name, how many, and folded, its most urgent state.
+    const STATUS_OF = Object.fromEntries(Object.entries(RANK).map(([s, n]) => [n, s]));
+    const machineHeader = (g, first) => {
+      const open = !this.folded.has(g.id);
+      const top = STATUS_OF[Math.max(0, ...g.members.filter((a) => !off(a)).map(rankOf))];
+      return h_flex()
+        .id(g.id)
+        .mt(first ? 2 : 8)
+        .px(8)
+        .h(30)
+        .flex_none()
+        .gap(7)
+        .items_center()
+        .text_size(fs(11.5))
+        .font_semibold()
+        .text_color(t.muted)
+        .when(!first, (el) => el.border_t(1).border_color(t.border))
+        .cursor_pointer()
+        .hover((s) => s.text_color(t.foreground))
+        .on_click((_e, cx) => {
+          open ? this.folded.add(g.id) : this.folded.delete(g.id);
+          cx.notify();
+        })
+        .child(svg(`mods/workspace-chrome/${g.key ? "server" : "monitor"}.svg`).size(13).flex_none())
+        .child(div().truncate().child(g.key || "This computer"))
+        .child(div().font_medium().text_color(t.dim).child(String(g.members.length)))
+        .when(down.has(g.key), (el) => el.child(div().font_medium().text_color(t.dim).child("offline")))
+        .child(div().flex_1())
+        .when(!open && Boolean(top) && top !== "idle", (el) => el.child(this.status(t, { status: top }, true)))
+        .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(11).flex_none().text_color(t.dim));
+    };
+    // A folded machine hides the sections under it, up to the next machine.
+    let hidden = false;
+    let firstHost = !pinned.length;
     const rows = collapsed
       ? list.flatMap(withKids)
-      : groups.flatMap((g) => [header(g), ...(this.folded.has(g.id) ? [] : g.members.flatMap(withKids))]);
+      : groups.flatMap((g) => {
+        if (g.machine) {
+          hidden = this.folded.has(g.id);
+          const head = machineHeader(g, firstHost);
+          firstHost = false;
+          return [head];
+        }
+        if (hidden) return [];
+        return [header(g), ...(this.folded.has(g.id) ? [] : g.members.flatMap(withKids))];
+      });
 
     return v_flex()
       .size_full()

@@ -1,0 +1,4 @@
+#!/bin/sh
+# Fallback for nvm node versions without corepack shims; a version's own
+# pnpm in its bin dir comes earlier on PATH and wins.
+exec corepack pnpm "$@"

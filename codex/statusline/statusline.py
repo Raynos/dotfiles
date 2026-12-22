@@ -195,10 +195,22 @@ def _render_loop():
         print(result, flush=True)
 
 
+def _mtime():
+    try:
+        return os.stat(os.path.realpath(__file__)).st_mtime_ns
+    except OSError:
+        return None
+
+
 class Renderer:
-    """Keep Codex's MCP connection open if the renderer exits."""
+    """Keep Codex's MCP connection open if the renderer exits.
+
+    Codex's daemon keeps this process alive across sessions and edits, so
+    the renderer restarts whenever statusline.py changes on disk.
+    """
 
     worker = None
+    worker_mtime = None
     retry_at = 0.0
 
     def close(self):
@@ -212,6 +224,13 @@ class Renderer:
                 pass  # closing stdin after a failed write
 
     def read(self, state):
+        mtime = _mtime()
+        if mtime != self.worker_mtime:
+            if self.worker is not None:
+                _log("statusline.py changed, restarting renderer")
+            self.close()
+            self.worker_mtime = mtime
+            self.retry_at = 0.0
         if time.monotonic() >= self.retry_at:
             for _ in range(2):
                 try:
@@ -271,12 +290,19 @@ def respond(method, params):
         if params.get("uri") != URI:
             raise ValueError("Unknown resource URI")
         state = (params.get("_meta") or {}).get("com.openai/codex-statusline-state") or {}
+        try:
+            tree = _renderer.read(state)
+        except Exception as exc:
+            # An error here makes Codex stop reading until /statusline is
+            # reselected, so always answer with something.
+            _log(f"read failed: {type(exc).__name__}")
+            tree = _text(MODEL, "Codex")
         return {
             "contents": [
                 {
                     "uri": URI,
                     "mimeType": "application/json",
-                    "text": json.dumps(_renderer.read(state), ensure_ascii=False),
+                    "text": json.dumps(tree, ensure_ascii=False),
                 }
             ]
         }
@@ -301,7 +327,14 @@ def main():
             reply["error"] = {"code": -32601, "message": "Method not found"}
         except (TypeError, ValueError, AttributeError):
             reply["error"] = {"code": -32602, "message": "Invalid parameters"}
-        print(json.dumps(reply), flush=True)
+        except Exception as exc:
+            # Never exit: Codex only restarts the provider in a new session.
+            _log(f"request failed: {type(exc).__name__}")
+            reply["error"] = {"code": -32603, "message": "Internal error"}
+        try:
+            print(json.dumps(reply), flush=True)
+        except BrokenPipeError:
+            return
 
 
 if __name__ == "__main__":

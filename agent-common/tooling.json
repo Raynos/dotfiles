@@ -7,14 +7,14 @@
       "claude": {
         "kind": "cli",
         "command": "agent-browser",
-        "version": "0.37.1",
+        "version": "0.45.0",
         "skill": ".claude/skills/agent-browser",
         "installer": "agent-browser/install.sh"
       },
       "codex": {
         "kind": "cli",
         "command": "agent-browser",
-        "version": "0.37.1",
+        "version": "0.45.0",
         "skill": ".agents/skills/agent-browser",
         "installer": "agent-browser/install.sh"
       }
