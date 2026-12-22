@@ -92,3 +92,27 @@ Sundays at 09:00. It deletes nothing; the latest list is in
 - wildshard `progress/` videos: kept until a history rewrite. The storage policy
   blocks new ones.
 - house / house-blender (big `tmp/`, 9.8 GB `.git`): not audited yet.
+
+## Mac mini cleanup (2026-12-22)
+
+The disk was 99% full (15 GB free); it ended at 458 GB free. The biggest single
+item was one 148 GB crash dump in `/cores`, so `.bashrc` now sets `ulimit -c 0`.
+The rest was old wildshard `tmp/` folders, git-ignored screenshots, temp files,
+package caches, `~/.cache/wildshard` and a simulator.
+
+Still open, for Jake to decide or do:
+
+- Log in at the mini's screen. Until then launchd has no desktop session, so
+  neither `dev.dotfiles.cleanup-disk` nor wildshard's nightly job
+  (`io.wildshard.driftwood-fps`) runs. The board was started by hand.
+- `cleanup-disk --yes`: about 6.5 GB of idle repo tmp, and 436 dead worktree
+  registrations (416 in mossgate-clean-room).
+- `~/.cache/wildshard` (5 GB): what is left is session records and plan
+  artifacts (`session-keep`, `plan-artifacts`) and a rescue patch, not cache.
+- `~/projects/game-demos/mossgate-remaster-artifacts` (32 GB, not in git): the
+  mossgate repo's docs and tools name nearly all of it. Keep it until that
+  project is done.
+- `~/projects/saved-from-cleanup-2026-12-22`: notes, patches, scripts and audio
+  copied out before deleting. Delete it once nothing turns out to be missing.
+- `<wildshard>/engine/tmp/df7-nightly` looks stale but the nightly job runs
+  from it; don't delete it.
