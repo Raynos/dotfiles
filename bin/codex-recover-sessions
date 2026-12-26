@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""Rebuild deleted Codex session logs from Codex's own history database.
+
+    codex-recover-sessions                 # export every thread with no log
+    codex-recover-sessions --limit 40      # try a few first
+    codex-recover-sessions --out DIR
+
+Why: on 2026-10-26 a cleanup script ran `find ~/.codex/sessions -mtime +14
+-delete` and removed 3,359 rollouts. ~/.codex/thread_history_1.sqlite still
+holds most of their content, and it was the only copy.
+
+~/.codex is opened read-only and never written. Each thread becomes one
+YYYY/MM/DD/recovered-<time>-<id>.jsonl.zst:
+  line 1   {"kind":"thread", ...}   metadata, prompts from history.jsonl
+  then     {"kind":"turn", ...}     one per turn
+  then     {"kind":"item", ...}     messages, commands, file changes, in order
+"item" is the database's JSON, byte for byte. These are not Codex rollouts, so
+`codex resume` cannot open them. Command output is capped at 64 KB by Codex.
+
+Every file is read back and its items hashed against the database before it
+gets its final name. Files that already exist are skipped, so it can be re-run.
+"""
+
+import argparse
+import datetime
+import hashlib
+import json
+import multiprocessing
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+import time
+
+CODEX = os.path.expanduser("~/.codex")
+OUT = os.path.expanduser("~/session-archive/codex-recovered")
+ITEM_COLS = ("turn_id", "item_id", "rollout_ordinal", "created_at_ms",
+             "item_type", "started_at_ms", "completed_at_ms")
+MARK = b',"item":'
+ID = re.compile(r"([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.jsonl")
+_db = {}
+
+
+def connect(name):
+    if name not in _db:
+        c = sqlite3.connect(f"file:{CODEX}/{name}?mode=ro", uri=True, timeout=30)
+        c.row_factory = sqlite3.Row
+        _db[name] = c
+    return _db[name]
+
+
+def logged_ids():
+    found = set()
+    for base in ("sessions", "archived_sessions"):
+        for _, _, files in os.walk(os.path.join(CODEX, base)):
+            found.update(m.group(1) for m in map(ID.search, files) if m)
+    return found
+
+
+def prompts():
+    by_id = {}
+    try:
+        with open(f"{CODEX}/history.jsonl", errors="replace") as f:
+            for line in f:
+                try:
+                    j = json.loads(line)
+                    by_id.setdefault(j["session_id"], []).append(
+                        {"ts": j["ts"], "text": j["text"]})
+                except (ValueError, KeyError):
+                    continue
+    except FileNotFoundError:
+        pass
+    return by_id
+
+
+def dumps(o):
+    return json.dumps(o, ensure_ascii=False, separators=(",", ":")).encode(
+        "utf-8", "surrogatepass")
+
+
+def digest_file(path):
+    """Hash and count the items in a written file, by reading it back."""
+    h, n = hashlib.sha256(), 0
+    p = subprocess.Popen(["zstd", "-dcq", path], stdout=subprocess.PIPE)
+    for line in p.stdout:
+        if line.startswith(b'{"kind":"item"'):
+            h.update(line[line.index(MARK) + len(MARK):-2])
+            n += 1
+    if p.wait() != 0:
+        raise RuntimeError(f"zstd cannot read back {path}")
+    return n, h.hexdigest()
+
+
+def export(job):
+    tid, meta, asked, out = job
+    try:
+        made = datetime.datetime.fromtimestamp(meta.get("created_at") or 0)
+        folder = os.path.join(out, made.strftime("%Y/%m/%d"))
+        path = os.path.join(
+            folder, f"recovered-{made:%Y-%m-%dT%H-%M-%S}-{tid}.jsonl.zst")
+        if os.path.exists(path):
+            return {"id": tid, "state": "exists"}
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        part = path + ".part"
+        db = connect("thread_history_1.sqlite")
+        h, items, raw = hashlib.sha256(), 0, 0
+        fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "wb") as f:
+            z = subprocess.Popen(["zstd", "-cq", "-6"], stdin=subprocess.PIPE, stdout=f)
+            w = z.stdin
+            w.write(dumps({"kind": "thread", "id": tid, "meta": meta, "prompts": asked}) + b"\n")
+            db.execute("BEGIN")  # one snapshot for turns and items
+            for r in db.execute("SELECT * FROM thread_turns WHERE thread_id=? "
+                                "ORDER BY rollout_ordinal", (tid,)):
+                w.write(dumps({"kind": "turn", **dict(r)}) + b"\n")
+            for r in db.execute(f"SELECT {','.join(ITEM_COLS)}, item_json FROM thread_items "
+                                "WHERE thread_id=? ORDER BY rollout_ordinal", (tid,)):
+                body = r["item_json"].encode("utf-8", "surrogatepass")
+                if b"\n" in body:
+                    raise RuntimeError("item_json contains a raw newline")
+                head = dumps({"kind": "item", **{c: r[c] for c in ITEM_COLS}})
+                line = head[:-1] + MARK + body + b"}\n"
+                w.write(line)
+                h.update(body)
+                items += 1
+                raw += len(line)
+            db.execute("COMMIT")
+            w.close()
+            if z.wait() != 0:
+                raise RuntimeError("zstd failed")
+            f.flush()
+            os.fsync(f.fileno())
+        if digest_file(part) != (items, h.hexdigest()):
+            raise RuntimeError("read-back does not match the database")
+        os.replace(part, path)
+        return {"id": tid, "state": "ok", "items": items, "raw": raw, "prompts": len(asked),
+                "size": os.path.getsize(path), "sha256": h.hexdigest(),
+                "file": os.path.relpath(path, out)}
+    except Exception as e:  # one bad thread must not stop the rest
+        if _db.get("thread_history_1.sqlite") and _db["thread_history_1.sqlite"].in_transaction:
+            _db["thread_history_1.sqlite"].rollback()
+        return {"id": tid, "state": "failed", "error": f"{type(e).__name__}: {e}"}
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--out", default=OUT)
+    ap.add_argument("--limit", type=int)
+    ap.add_argument("--jobs", type=int, default=4)
+    a = ap.parse_args()
+    out = os.path.abspath(os.path.expanduser(a.out))
+    if (out + "/").startswith(CODEX + "/"):
+        sys.exit("refusing to write inside ~/.codex")
+    start = time.time()
+
+    meta = {r["id"]: dict(r) for r in connect("state_5.sqlite").execute("SELECT * FROM threads")}
+    held = {r[0] for r in connect("thread_history_1.sqlite").execute(
+        "SELECT DISTINCT thread_id FROM thread_items")}
+    lost = sorted((set(meta) | held) - logged_ids(),
+                  key=lambda i: (meta.get(i, {}).get("created_at") or 0, i))[:a.limit]
+    asked = prompts()
+    for c in _db.values():
+        c.close()
+    _db.clear()  # workers open their own connections
+    os.makedirs(out, mode=0o700, exist_ok=True)
+    print(f"{len(lost)} threads have no log; exporting to {out}", flush=True)
+
+    jobs = ((i, meta.get(i, {}), asked.get(i, []), out) for i in lost)
+    done = []
+    with multiprocessing.Pool(a.jobs) as pool, \
+            open(os.path.join(out, "manifest.jsonl"), "a") as man:
+        for r in pool.imap_unordered(export, jobs):
+            done.append(r)
+            if r["state"] != "exists":
+                man.write(json.dumps(r) + "\n")
+            if len(done) % 500 == 0:
+                print(f"  {len(done)}/{len(lost)}  {time.time() - start:.0f}s", flush=True)
+
+    ok = [r for r in done if r["state"] == "ok"]
+    bad = [r for r in done if r["state"] == "failed"]
+    print(f"written and verified {len(ok)}, already there "
+          f"{sum(r['state'] == 'exists' for r in done)}, failed {len(bad)}")
+    print(f"  with content {sum(r['items'] > 0 for r in ok)}, prompts only "
+          f"{sum(not r['items'] and r['prompts'] > 0 for r in ok)}, metadata only "
+          f"{sum(not r['items'] and not r['prompts'] for r in ok)}")
+    print(f"  {sum(r['items'] for r in ok):,} items, {sum(r['raw'] for r in ok) / 1e9:.1f} GB "
+          f"-> {sum(r['size'] for r in ok) / 1e9:.1f} GB in {time.time() - start:.0f}s")
+    for r in bad[:20]:
+        print(f"  FAILED {r['id']}: {r['error']}")
+    sys.exit(1 if bad else 0)
+
+
+if __name__ == "__main__":
+    main()
