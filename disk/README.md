@@ -37,6 +37,20 @@ On the Mac mini, `disk/install.sh` schedules the `cleanup-disk` listing for
 Sundays at 09:00. It deletes nothing; the latest list is in
 `~/Library/Logs/cleanup-disk.log`.
 
+## Session logs are never a cleanup option
+
+Claude and Codex session logs are kept forever: `~/.claude/projects`,
+`~/.codex/sessions`, `~/.codex/archived_sessions`, `~/.codex/*.sqlite` and
+`~/session-archive`. `audit-disk` lists some of them for size only. On
+2026-10-26 a cleanup script deleted 3,359 Codex logs (23 GB).
+
+- `codex-recover-sessions` exported 3,199 of them with content from Codex's
+  history database to `~/session-archive/codex-recovered` on 2026-12-26. The
+  other 160 have metadata only.
+- `claude/hooks/guard-rm.py` blocks direct deletes, not ones inside a script.
+- Still open (Jake): `~/session-archive` has no copy on another disk, and Time
+  Machine has no destination.
+
 ## Rules for the game repos (in each repo's AGENTS.md)
 
 - Never copy the repo: no `git archive | tar -x` exports, clones or worktrees
