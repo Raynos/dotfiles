@@ -30,8 +30,14 @@ to every rm/rmdir, recursive or not. Shapes mirrored from the 2.1.270 binary:
   - a bare `$var` assigned from a command substitution in the same command
     (2026-10-08: `tmp=$(cd "$(mktemp -d …)" && pwd -P); … rm -rf $tmp` stalled
     the shard-platform coordinator; `$(cd …)` prints the cwd when it fails)
+
+Third job (2026-12-26): agent session logs are kept forever. A cleanup script
+deleted 3,359 Codex logs on 2026-10-26, so rm and find-based deletes that reach
+SESSION_LOGS are blocked. The hook sees the command line, not the inside of a
+script it runs; the rule in ../CLAUDE.md covers writing such a script.
 """
 
+import fnmatch
 import json
 import os
 import re
@@ -54,10 +60,57 @@ PROTECTED = {
     os.path.join(HOME, "Library"),
 }
 
+# Session logs and the only copies of deleted ones. Never disk-space candidates.
+SESSION_LOGS = [os.path.join(HOME, p) for p in (
+    ".claude/projects", ".claude/history.jsonl",
+    ".codex/sessions", ".codex/archived_sessions", ".codex/history.jsonl",
+    ".codex/thread_history_1.sqlite", ".codex/state_5.sqlite",
+    "session-archive",
+)]
+# Auto-memory lives beside the Claude logs and is edited all the time.
+MEMORY_DIR = re.compile(re.escape(HOME) + r"/\.claude/projects/[^/]+/memory/.")
+
 # Bare relative targets that wipe whatever the cwd happens to be.
 BAD_RELATIVE = {".", "..", "./", "../", "*", "*/", ".*", "-r", "--"}
 
 SEPARATORS = re.compile(r"(?:\|\||&&|[;\n|&])")
+
+
+def session_log(target, cwd):
+    """The session-log path that deleting `target` would reach, or None."""
+    t = re.sub(r"^(?:~|\$HOME|\$\{HOME\})(?=/|$)", lambda _: HOME, target)
+    t = os.path.normpath(os.path.join(cwd or "/", t))
+    if MEMORY_DIR.match(t):
+        return None
+    parts = t.strip("/").split("/")
+    for log in SESSION_LOGS:
+        # Equal, inside it, or a parent of it; the target may hold globs.
+        if all(fnmatch.fnmatchcase(a, b) for a, b in zip(log.strip("/").split("/"), parts)):
+            return log
+    return None
+
+
+def find_roots(tokens):
+    """Start paths of a find command: the arguments before its expression."""
+    roots = []
+    for tok in tokens[1:]:
+        if tok in ("-H", "-L", "-P", "-x", "-E", "-X", "-s"):
+            continue
+        if tok.startswith(("-", "(", "!")):
+            break
+        roots.append(tok)
+    return roots or ["."]
+
+
+def block_session_log(log, segment):
+    print(
+        f"Blocked by guard-rm hook: this deletes agent session logs ({log}).\n"
+        f"Offending command: {segment}\n"
+        "Claude and Codex session logs are kept forever. Do not delete them to "
+        "free disk space, and do not offer to.",
+        file=sys.stderr,
+    )
+    sys.exit(2)
 
 
 def targets_and_flags(tokens):
@@ -209,11 +262,13 @@ def main():
         sys.exit(0)
 
     command = (payload.get("tool_input") or {}).get("command") or ""
-    if not re.search(r"\brm(dir)?\b", command):
+    if not re.search(r"\brm(dir)?\b|\s-delete\b", command):
         sys.exit(0)
     cwd = payload.get("cwd") or os.getcwd()
 
     saw_cd = False
+    here = cwd  # follows literal cds, for relative session-log targets
+    deletes = re.search(r"\s-delete\b|(?:-exec(?:dir)?|-ok|\bxargs)\b.*?\brm\b", command, re.S)
     substituted = frozenset(subst_vars(command))
     for segment in SEPARATORS.split(command):
         segment = segment.strip()
@@ -237,11 +292,24 @@ def main():
         cmd = os.path.basename(tokens[0])
         if cmd in CD_COMMANDS:
             saw_cd = True
+            if len(tokens) > 1 and "$" not in tokens[1]:
+                here = os.path.normpath(os.path.join(here, os.path.expanduser(tokens[1])))
+            continue
+        if cmd == "find" and deletes:
+            for root in find_roots(tokens):
+                log = session_log(root, here)
+                if log:
+                    block_session_log(log, segment)
             continue
         if cmd not in ("rm", "rmdir"):
             continue
 
         flags, targets = targets_and_flags(tokens[1:])
+
+        for target in targets:
+            log = session_log(target, here)
+            if log:
+                block_session_log(log, segment)
 
         for target in targets:
             reason = unresolvable(cmd, target, saw_cd, cwd, substituted)

@@ -28,6 +28,23 @@ CASES = [
     ('rm -rf $TMP/', 2),
     ('rm -rf /', 2),
     ('rm -rf ~', 2),
+    # 2026-12-26: agent session logs are kept forever.
+    ('find ~/.codex/sessions -type f -mtime +14 -delete', 2),  # the 2026-10-26 delete
+    ('find ~/.codex/sessions -mtime +14 | xargs rm -f', 2),
+    ('find $HOME/.claude/projects -name "*.jsonl" -exec rm -f {} +', 2),
+    ('rm -rf ~/.codex/sessions/2026/10', 2),
+    ('rm -rf ~/.codex', 2),
+    ('rm -f ~/.codex/thread_history_1.sqlite', 2),
+    ('rm -rf ~/.codex/*_sessions', 2),
+    ('rm -f ~/.claude/projects/-x/abc.jsonl', 2),
+    ('cd ~/.codex && rm -rf sessions', 2),
+    ('rm -rf ~/session-archive/codex-recovered', 2),
+    # Neighbours of the logs stay deletable, and reading them is fine.
+    ('rm -f ~/.claude/projects/-x/memory/old.md', 0),
+    ('rm -f ~/.codex/config.toml.bak-1', 0),
+    ('rm -rf ~/.codex/cache/x', 0),
+    ('find ~/.codex/sessions -name "*.zst" | wc -l; rm -f /private/tmp/claude-501/x/list', 0),
+    ('find ./build -name "*.o" -delete', 0),
 ]
 
 
