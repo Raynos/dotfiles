@@ -74,8 +74,21 @@ __prompt_git() {
 	__GIT_ON=""
 	__GIT_BRANCH=""
 
-	local out
-	out=$(git --no-optional-locks status --porcelain=v2 --branch 2>/dev/null) || return
+	# The prompt waits on this, so it is bounded. -uno skips the untracked-file
+	# scan, which took 5-9s per prompt in depscan on a loaded machine. Past 0.5s
+	# show the branch alone; a missing "*" then means unknown, not clean.
+	# --foreground signals only git, not an fsmonitor daemon it is starting.
+	local out limit=
+	type -P timeout >/dev/null && limit="timeout --foreground 0.5"
+	out=$($limit git --no-optional-locks status --porcelain=v2 --branch -uno 2>/dev/null)
+	case $? in
+		0) ;;
+		124)
+			__GIT_ON=" on "
+			__GIT_BRANCH=$(git symbolic-ref --quiet --short HEAD || echo "(detached)")
+			return ;;
+		*) return ;;
+	esac
 
 	local branch=${out#*'# branch.head '}
 	if [ "$branch" != "$out" ]; then
@@ -84,8 +97,8 @@ __prompt_git() {
 		branch=""
 	fi
 
-	# Every header line starts with '# '; anything else is a changed, staged,
-	# unmerged or untracked path — i.e. the working tree is dirty.
+	# Every header line starts with '# '; anything else is a changed, staged or
+	# unmerged path — i.e. the working tree is dirty.
 	local dirty=""
 	case $'\n'"$out" in
 		*$'\n'[!\#]*) dirty="*" ;;
