@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 cd "$(dirname "${BASH_SOURCE}")"
 git pull origin master
-# NOTE: .config/herdr-app/ is excluded because it is symlink-managed by
-# .config/install.sh, not copy-managed. rsync transfers a regular file by renaming
+# NOTE: .config/herdr-app/ and .config/htop/ are excluded because they are
+# symlink-managed by .config/install.sh, not copy-managed. rsync transfers a regular file by renaming
 # a temp into place, which would replace a symlink back into this repo (e.g.
 # ~/.config/herdr-app/keys.json) with a real copy — silently un-tracking it and
 # reintroducing drift. Run ./.config/install.sh instead.
@@ -10,7 +10,7 @@ git pull origin master
 # pnpm/ is excluded for the same reason: pnpm/install.sh symlinks the managed
 # global rc into pnpm's globalconfig path (Library/Preferences on macOS).
 #
-# Deliberately scoped to herdr-app, NOT all of .config/: .config/terminator/config is
+# Deliberately scoped to those two, NOT all of .config/: .config/terminator/config is
 # still copy-managed and must keep being rsynced. ("install.sh" below is
 # unanchored, so it already keeps .config/install.sh out of ~.)
 function doIt() {
@@ -18,6 +18,7 @@ function doIt() {
     --exclude ".gitignore" \
     --exclude ".DS_Store" \
     --exclude ".config/herdr-app/" \
+    --exclude ".config/htop/" \
     --exclude "pnpm/" \
     --exclude "agent-browser/" \
     --exclude "ccstatusline/" \

@@ -36,6 +36,10 @@ BACKUP_DIR="$CONFIG_DIR/.dotfiles-backup-$(date +%Y%m%d%H%M%S)"
 # space-folders README). Re-creating its link reloads it with no restart
 # (verified 2026-11-19 on herdr-app 0.1.16):
 #   rm ~/.config/herdr-app/mods/<name> && ./.config/install.sh
+#
+# htop/htoprc exists so Ctrl-C quits htop quietly: with no htoprc, htop counts
+# its defaults as unsaved and prints "exiting without persisting settings". htop
+# writes through the link (verified 2026-12-26 on htop 3.5.3).
 ITEMS=(
   herdr-app/AGENTS.local.md
   herdr-app/keys.json
@@ -52,6 +56,7 @@ ITEMS=(
   herdr-app/mods/space-tabs
   herdr-app/themes/vibe.json
   herdr-app/themes/house.json
+  htop/htoprc
 )
 
 link_one() {
